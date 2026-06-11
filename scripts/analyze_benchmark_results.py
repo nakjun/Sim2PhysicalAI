@@ -32,6 +32,11 @@ class BenchmarkRow:
     peak_cuda_context_used_mb: float
     avg_gpu_power_w: float
     peak_gpu_power_w: float
+    avg_all_constraint_rms: float
+    avg_high_constraint_rms: float
+    avg_medium_constraint_rms: float
+    peak_contact_max_penetration: float
+    avg_contact_max_penetration: float
 
 
 def main() -> None:
@@ -52,6 +57,7 @@ def main() -> None:
     plot_step_time(rows, args.output_dir, args.title)
     plot_fps(rows, args.output_dir, args.title)
     plot_speedup(comparison, args.output_dir, args.title)
+    plot_quality_tradeoff(comparison, args.output_dir, args.title)
     plot_gpu_metrics(rows, args.output_dir, args.title)
 
     print(f"analysis_input={args.aggregate}")
@@ -81,6 +87,11 @@ def read_rows(path: Path) -> list[BenchmarkRow]:
                     peak_cuda_context_used_mb=to_float(raw["peak_cuda_context_used_mb"]),
                     avg_gpu_power_w=to_float(raw["avg_gpu_power_w"]),
                     peak_gpu_power_w=to_float(raw["peak_gpu_power_w"]),
+                    avg_all_constraint_rms=to_float(raw.get("avg_all_constraint_rms", "")),
+                    avg_high_constraint_rms=to_float(raw.get("avg_high_constraint_rms", "")),
+                    avg_medium_constraint_rms=to_float(raw.get("avg_medium_constraint_rms", "")),
+                    peak_contact_max_penetration=to_float(raw.get("peak_contact_max_penetration", "")),
+                    avg_contact_max_penetration=to_float(raw.get("avg_contact_max_penetration", "")),
                 )
             )
     return sorted(rows, key=lambda r: (r.width, r.mode))
@@ -100,6 +111,11 @@ def build_comparison(rows: Iterable[BenchmarkRow]) -> list[dict[str, float | int
         qos = modes["qos"]
         speedup = uniform.avg_step_ms / qos.avg_step_ms if qos.avg_step_ms > 0 else np.nan
         reduction = (1.0 - qos.avg_step_ms / uniform.avg_step_ms) * 100.0 if uniform.avg_step_ms > 0 else np.nan
+        high_error_ratio = (
+            qos.avg_high_constraint_rms / uniform.avg_high_constraint_rms
+            if uniform.avg_high_constraint_rms > 0
+            else np.nan
+        )
         comparison.append(
             {
                 "width": size,
@@ -110,6 +126,11 @@ def build_comparison(rows: Iterable[BenchmarkRow]) -> list[dict[str, float | int
                 "qos_fps_step": qos.fps_step,
                 "speedup_x": speedup,
                 "step_time_reduction_pct": reduction,
+                "uniform_high_constraint_rms": uniform.avg_high_constraint_rms,
+                "qos_high_constraint_rms": qos.avg_high_constraint_rms,
+                "high_constraint_rms_ratio": high_error_ratio,
+                "uniform_contact_penetration": uniform.avg_contact_max_penetration,
+                "qos_contact_penetration": qos.avg_contact_max_penetration,
                 "uniform_peak_memory_mb": uniform.peak_gpu_memory_used_mb,
                 "qos_peak_memory_mb": qos.peak_gpu_memory_used_mb,
             }
@@ -211,6 +232,26 @@ def plot_gpu_metrics(rows: list[BenchmarkRow], output_dir: Path, title: str) -> 
     fig.suptitle(f"{title}: GPU Metrics")
     fig.tight_layout()
     save_figure(fig, output_dir / "figure_gpu_metrics")
+
+
+def plot_quality_tradeoff(comparison: list[dict[str, float | int]], output_dir: Path, title: str) -> None:
+    if not comparison:
+        return
+    sizes = [int(row["width"]) for row in comparison]
+    reduction = [float(row["step_time_reduction_pct"]) for row in comparison]
+    quality_ratio = [float(row["high_constraint_rms_ratio"]) for row in comparison]
+
+    fig, ax = plt.subplots(figsize=(6.4, 4.2))
+    ax.scatter(reduction, quality_ratio, s=82, color="#e45756")
+    for size, x, y in zip(sizes, reduction, quality_ratio):
+        if np.isfinite(x) and np.isfinite(y):
+            ax.text(x, y, f" {size}", va="center", fontsize=9)
+    ax.axhline(1.0, linestyle="--", linewidth=1.2, color="#777777")
+    ax.set_xlabel("Step time reduction vs uniform (%)")
+    ax.set_ylabel("High-priority RMS error ratio (QoS / Uniform)")
+    ax.set_title(f"{title}: Quality-Speed Trade-off")
+    ax.grid(alpha=0.25)
+    save_figure(fig, output_dir / "figure_quality_tradeoff")
 
 
 def series_by_mode(rows: list[BenchmarkRow], attr: str) -> tuple[list[int], list[float], list[float]]:

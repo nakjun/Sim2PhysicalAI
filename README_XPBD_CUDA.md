@@ -41,7 +41,7 @@ adaptive solver.
 Each run writes metrics to `outputs/<run-name>/` by default:
 
 - `metrics.csv`: per-frame step, render, total, GPU utilization, memory,
-  temperature, power, and CUDA context memory metrics.
+  temperature, power, CUDA context memory, and quality metrics.
 - `summary.json`: aggregate averages and peaks such as `avg_step_ms`,
   `avg_total_ms`, `fps_step`, `fps_total`, `peak_gpu_memory_used_mb`, and
   `peak_cuda_context_used_mb`.
@@ -49,6 +49,10 @@ Each run writes metrics to `outputs/<run-name>/` by default:
 `avg_step_ms` and `fps_step` are pure simulation timings. `avg_total_ms` and
 `fps_total` include render-cut saving when enabled, but exclude metric sampling
 overhead.
+
+Quality metrics include all/medium/high-priority constraint RMS violation and
+sphere contact penetration. The high-priority RMS is the main proxy for the
+"same perceived quality, less time" claim.
 
 For resolution scaling experiments, use:
 

@@ -50,7 +50,7 @@ class QoSConfig:
     medium_extra_iterations: int = 2
     high_extra_iterations: int = 2
     medium_threshold: float = 0.35
-    high_threshold: float = 0.70
+    high_threshold: float = 0.50
 
 
 @dataclass
@@ -115,8 +115,11 @@ class XPBDClothSimulator:
 
         stretch, stretch_rest, shear, shear_rest, bending, bending_rest = self._build_constraints()
         self.h_stretch = stretch
+        self.h_stretch_rest = stretch_rest
         self.h_shear = shear
+        self.h_shear_rest = shear_rest
         self.h_bending = bending
+        self.h_bending_rest = bending_rest
         self.num_stretch_constraints = len(stretch)
         self.num_shear_constraints = len(shear)
         self.num_bending_constraints = len(bending)
@@ -175,6 +178,12 @@ class XPBDClothSimulator:
         self.ground_friction = 0.35
         self.qos_medium_batches = self._empty_qos_batches()
         self.qos_high_batches = self._empty_qos_batches()
+        self.h_qos_particle_priority = np.ones(self.num_particles, dtype=np.float32)
+        self.h_qos_constraint_priority: dict[str, np.ndarray] = {
+            "stretch": np.ones(self.num_stretch_constraints, dtype=np.float32),
+            "shear": np.ones(self.num_shear_constraints, dtype=np.float32),
+            "bending": np.ones(self.num_bending_constraints, dtype=np.float32),
+        }
         self._rebuild_qos_batches()
 
     def set_qos_targets(
@@ -287,6 +296,64 @@ class XPBDClothSimulator:
             return None
         return self.d_sphere.copy_to_host()
 
+    def compute_quality_metrics(self, positions: np.ndarray | None = None) -> dict[str, float]:
+        """Compute CPU-side quality metrics for perceptual QoS evaluation.
+
+        The key metrics are high-priority constraint violation and sphere contact
+        penetration. They are designed to support the claim "same perceived
+        quality, less time" by separating high-priority regions from the whole
+        cloth.
+        """
+
+        if positions is None:
+            positions = self.get_positions()
+
+        all_constraints = (
+            (self.h_stretch, self.h_stretch_rest, self.h_qos_constraint_priority["stretch"]),
+            (self.h_shear, self.h_shear_rest, self.h_qos_constraint_priority["shear"]),
+            (self.h_bending, self.h_bending_rest, self.h_qos_constraint_priority["bending"]),
+        )
+        all_abs = []
+        high_abs = []
+        contact_abs = []
+
+        for constraints, rest_lengths, priorities in all_constraints:
+            if constraints.size == 0:
+                continue
+            p0 = positions[constraints[:, 0]]
+            p1 = positions[constraints[:, 1]]
+            lengths = np.linalg.norm(p0 - p1, axis=1)
+            abs_violation = np.abs(lengths - rest_lengths)
+            all_abs.append(abs_violation)
+            high_mask = priorities >= self.qos.high_threshold
+            if np.any(high_mask):
+                high_abs.append(abs_violation[high_mask])
+            contact_mask = priorities >= self.qos.medium_threshold
+            if np.any(contact_mask):
+                contact_abs.append(abs_violation[contact_mask])
+
+        particle_priority = self.h_qos_particle_priority
+        high_particle_mask = particle_priority >= self.qos.high_threshold
+        medium_particle_mask = particle_priority >= self.qos.medium_threshold
+
+        sphere_pen = np.zeros(self.num_particles, dtype=np.float32)
+        if self.enable_sphere_collision:
+            center = self.h_sphere[:3].reshape(1, 3)
+            radius = float(self.h_sphere[3]) + self.collision_margin
+            dist = np.linalg.norm(positions - center, axis=1)
+            sphere_pen = np.maximum(0.0, radius - dist).astype(np.float32)
+
+        return {
+            **_violation_metrics("all", _concat_or_empty(all_abs)),
+            **_violation_metrics("high", _concat_or_empty(high_abs)),
+            **_violation_metrics("medium", _concat_or_empty(contact_abs)),
+            "high_priority_particle_ratio": float(np.mean(high_particle_mask)),
+            "medium_priority_particle_ratio": float(np.mean(medium_particle_mask)),
+            "contact_max_penetration": float(np.max(sphere_pen)) if sphere_pen.size else 0.0,
+            "contact_mean_penetration": float(np.mean(sphere_pen)) if sphere_pen.size else 0.0,
+            "contact_active_particle_ratio": float(np.mean(sphere_pen > 1e-6)) if sphere_pen.size else 0.0,
+        }
+
     def _solve_constraints(self, dt_sub: float) -> int:
         if not self.qos.enabled:
             for _ in range(self.solver_iterations):
@@ -383,6 +450,12 @@ class XPBDClothSimulator:
 
     def _rebuild_qos_batches(self) -> None:
         particle_priority = self._compute_host_particle_priority()
+        self.h_qos_particle_priority = particle_priority
+        self.h_qos_constraint_priority = {
+            "stretch": self._constraint_priorities(self.h_stretch, particle_priority),
+            "shear": self._constraint_priorities(self.h_shear, particle_priority),
+            "bending": self._constraint_priorities(self.h_bending, particle_priority),
+        }
         self.qos_medium_batches = {
             "stretch": self._filter_batches(self.h_stretch_batches, self.h_stretch, particle_priority, self.qos.medium_threshold),
             "shear": self._filter_batches(self.h_shear_batches, self.h_shear, particle_priority, self.qos.medium_threshold),
@@ -426,6 +499,14 @@ class XPBDClothSimulator:
             + self.qos.height_weight * height_term
         )
         return np.clip(priority, 0.0, 1.0).astype(np.float32)
+
+    def _constraint_priorities(self, constraints: np.ndarray, particle_priority: np.ndarray) -> np.ndarray:
+        if constraints.size == 0:
+            return np.empty(0, dtype=np.float32)
+        return np.maximum(
+            particle_priority[constraints[:, 0]],
+            particle_priority[constraints[:, 1]],
+        ).astype(np.float32)
 
     def _filter_batches(
         self,
@@ -591,3 +672,23 @@ def _to_device_batches(batches: list[np.ndarray]):
 
 def _ceil_div(n: int, d: int) -> int:
     return (int(n) + int(d) - 1) // int(d)
+
+
+def _concat_or_empty(parts: list[np.ndarray]) -> np.ndarray:
+    if not parts:
+        return np.empty(0, dtype=np.float32)
+    return np.concatenate(parts)
+
+
+def _violation_metrics(prefix: str, values: np.ndarray) -> dict[str, float]:
+    if values.size == 0:
+        return {
+            f"{prefix}_constraint_rms": float("nan"),
+            f"{prefix}_constraint_mean_abs": float("nan"),
+            f"{prefix}_constraint_max_abs": float("nan"),
+        }
+    return {
+        f"{prefix}_constraint_rms": float(np.sqrt(np.mean(values * values))),
+        f"{prefix}_constraint_mean_abs": float(np.mean(values)),
+        f"{prefix}_constraint_max_abs": float(np.max(values)),
+    }

@@ -117,6 +117,11 @@ $rows = foreach ($path in $summaryPaths) {
         peak_gpu_temperature_c = $summary.peak_gpu_temperature_c
         avg_gpu_power_w = $summary.avg_gpu_power_w
         peak_gpu_power_w = $summary.peak_gpu_power_w
+        avg_all_constraint_rms = $summary.avg_all_constraint_rms
+        avg_high_constraint_rms = $summary.avg_high_constraint_rms
+        avg_medium_constraint_rms = $summary.avg_medium_constraint_rms
+        peak_contact_max_penetration = $summary.peak_contact_max_penetration
+        avg_contact_max_penetration = $summary.avg_contact_max_penetration
     }
 }
 

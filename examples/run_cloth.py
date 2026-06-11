@@ -36,7 +36,7 @@ def main() -> None:
     parser.add_argument("--qos-medium-extra", type=int, default=2)
     parser.add_argument("--qos-high-extra", type=int, default=2)
     parser.add_argument("--qos-medium-threshold", type=float, default=0.35)
-    parser.add_argument("--qos-high-threshold", type=float, default=0.70)
+    parser.add_argument("--qos-high-threshold", type=float, default=0.50)
     parser.add_argument("--preview", type=Path, default=None, help="Optional PNG path for final frame")
     parser.add_argument("--render-dir", type=Path, default=None, help="Directory for per-frame render cuts")
     parser.add_argument("--render-every", type=int, default=10, help="Save one render cut every N frames")
@@ -51,6 +51,7 @@ def main() -> None:
     parser.add_argument("--output-dir", type=Path, default=Path("outputs"), help="Experiment output root")
     parser.add_argument("--run-name", type=str, default=None, help="Optional experiment run folder name")
     parser.add_argument("--no-metrics", action="store_true", help="Disable CSV/JSON metric export")
+    parser.add_argument("--no-quality-metrics", action="store_true", help="Disable CPU-side quality metric export")
     args = parser.parse_args()
     if args.render_every <= 0:
         raise ValueError("--render-every must be positive")
@@ -121,6 +122,13 @@ def main() -> None:
             render_ms = (time.perf_counter() - render_started) * 1000.0
             saved_cuts += 1
         total_ms = (time.perf_counter() - frame_started) * 1000.0
+        quality_metric_started = time.perf_counter()
+        quality_metrics = (
+            {}
+            if args.no_quality_metrics
+            else sim.compute_quality_metrics()
+        )
+        quality_sample_ms = (time.perf_counter() - quality_metric_started) * 1000.0
         gpu_metric_started = time.perf_counter()
         gpu_metrics = sample_gpu_metrics()
         metric_sample_ms = (time.perf_counter() - gpu_metric_started) * 1000.0
@@ -131,8 +139,10 @@ def main() -> None:
                 "render_ms": render_ms,
                 "total_ms": total_ms,
                 "metric_sample_ms": metric_sample_ms,
+                "quality_sample_ms": quality_sample_ms,
                 "solver_passes": stats.solver_passes,
                 "qos_enabled": stats.qos_enabled,
+                **quality_metrics,
                 **gpu_metrics,
             }
         )
@@ -237,6 +247,11 @@ def build_summary(
     cuda_context = _column(rows, "cuda_context_used_mb")
     temp = _column(rows, "gpu_temperature_c")
     power = _column(rows, "gpu_power_w")
+    all_rms = _column(rows, "all_constraint_rms")
+    high_rms = _column(rows, "high_constraint_rms")
+    medium_rms = _column(rows, "medium_constraint_rms")
+    contact_pen = _column(rows, "contact_max_penetration")
+    quality_sample = _column(rows, "quality_sample_ms")
 
     avg_step_ms = _nanmean(step_ms)
     avg_total_ms = _nanmean(total_ms)
@@ -260,10 +275,12 @@ def build_summary(
         "render_enabled": args.render_dir is not None,
         "render_mode": args.render_mode,
         "render_cuts": saved_cuts,
+        "quality_metrics_enabled": not args.no_quality_metrics,
         "wall_elapsed_s": elapsed_s,
         "avg_step_ms": avg_step_ms,
         "avg_total_ms": avg_total_ms,
         "avg_render_ms": _nanmean(render_ms),
+        "avg_quality_sample_ms": _nanmean(quality_sample),
         "max_step_ms": _nanmax(step_ms),
         "max_total_ms": _nanmax(total_ms),
         "fps_step": 1000.0 / avg_step_ms if avg_step_ms > 0 else float("nan"),
@@ -277,6 +294,11 @@ def build_summary(
         "peak_gpu_temperature_c": _nanmax(temp),
         "avg_gpu_power_w": _nanmean(power),
         "peak_gpu_power_w": _nanmax(power),
+        "avg_all_constraint_rms": _nanmean(all_rms),
+        "avg_high_constraint_rms": _nanmean(high_rms),
+        "avg_medium_constraint_rms": _nanmean(medium_rms),
+        "peak_contact_max_penetration": _nanmax(contact_pen),
+        "avg_contact_max_penetration": _nanmean(contact_pen),
         "last_solver_passes": sim.stats.solver_passes,
     }
 
