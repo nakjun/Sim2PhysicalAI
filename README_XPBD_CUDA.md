@@ -60,13 +60,16 @@ For resolution scaling experiments, use:
 .\scripts\run_resolution_benchmark.ps1 -Frames 120
 ```
 
-This runs uniform and QoS modes for `64,128,256,512` by default and writes an
-aggregate CSV such as `outputs/res_bench_<timestamp>_aggregate.csv`. It also
-runs `scripts/analyze_benchmark_results.py` to generate paper-ready PNG/PDF
-figures and `comparison_summary.csv` under
-`outputs/res_bench_<timestamp>_figures/`. You can change the set with
-`-Sizes "64,128"`, run only one mode with `-QoSOnly` or `-UniformOnly`, or skip
-figure generation with `-SkipAnalysis`.
+This runs uniform and QoS modes for `64,128,256,512,1024,2048` by default and
+writes an aggregate CSV such as `outputs/res_bench_<timestamp>_aggregate.csv`.
+It also runs `scripts/analyze_benchmark_results.py` to generate paper-ready
+PNG/PDF figures and `comparison_summary.csv` under
+`outputs/res_bench_<timestamp>_figures/`. You can change the set with `-Sizes
+"64,128"`, run only one mode with `-QoSOnly` or `-UniformOnly`, or skip figure
+generation with `-SkipAnalysis`.
+
+Use `-WarmupFrames` to exclude CUDA compilation, GPU clock ramp, and early
+simulation transients from the measured frames.
 
 ## Main API
 

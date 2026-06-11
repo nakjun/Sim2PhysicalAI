@@ -26,6 +26,7 @@ def main() -> None:
     parser.add_argument("--width", type=int, default=64)
     parser.add_argument("--height", type=int, default=64)
     parser.add_argument("--frames", type=int, default=120)
+    parser.add_argument("--warmup-frames", type=int, default=10)
     parser.add_argument("--substeps", type=int, default=4)
     parser.add_argument("--iterations", type=int, default=6)
     parser.add_argument("--qos", action="store_true", help="Enable QoS-aware adaptive iterations")
@@ -91,8 +92,9 @@ def main() -> None:
     sim.set_sphere_collision(center=(1.0, 0.55, 1.0), radius=0.35, enabled=True)
     sim.set_qos_targets(gaze_point=(1.0, 1.0, 1.0), hand_point=(1.0, 0.55, 1.0))
 
-    # Warm-up includes CUDA compilation.
-    sim.step()
+    # Warm-up includes CUDA compilation and early GPU clock/physics transients.
+    for _ in range(max(1, args.warmup_frames)):
+        sim.step()
 
     started = time.perf_counter()
     metric_rows = []
@@ -258,6 +260,7 @@ def build_summary(
     return {
         "run_name": output_dir.name,
         "frames": args.frames,
+        "warmup_frames": args.warmup_frames,
         "resolution": f"{args.width}x{args.height}",
         "width": args.width,
         "height": args.height,

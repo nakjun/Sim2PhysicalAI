@@ -1,5 +1,6 @@
 param(
     [int]$Frames = 500,
+    [int]$WarmupFrames = 10,
     [int]$Substeps = 4,
     [int]$Iterations = 6,
     [string]$OutputDir = "outputs",
@@ -47,6 +48,7 @@ if (-not $UniformOnly) {
 Write-Host "=== XPBD Resolution Benchmark ==="
 Write-Host "ProjectRoot : $ProjectRoot"
 Write-Host "Frames      : $Frames"
+Write-Host "WarmupFrames: $WarmupFrames"
 Write-Host "Substeps    : $Substeps"
 Write-Host "Iterations  : $Iterations"
 Write-Host "Sizes       : $($sizeList -join ', ')"
@@ -65,6 +67,7 @@ foreach ($size in $sizeList) {
             "--width", "$size",
             "--height", "$size",
             "--frames", "$Frames",
+            "--warmup-frames", "$WarmupFrames",
             "--substeps", "$Substeps",
             "--iterations", "$Iterations",
             "--output-dir", "$OutputDir",
@@ -103,6 +106,7 @@ $rows = foreach ($path in $summaryPaths) {
         width = $summary.width
         height = $summary.height
         frames = $summary.frames
+        warmup_frames = $summary.warmup_frames
         substeps = $summary.substeps
         iterations = $summary.iterations
         avg_step_ms = $summary.avg_step_ms
