@@ -281,6 +281,12 @@ def build_summary(
         "avg_total_ms": avg_total_ms,
         "avg_render_ms": _nanmean(render_ms),
         "avg_quality_sample_ms": _nanmean(quality_sample),
+        "std_step_ms": _nanstd(step_ms),
+        "p95_step_ms": _nanpercentile(step_ms, 95.0),
+        "p99_step_ms": _nanpercentile(step_ms, 99.0),
+        "std_total_ms": _nanstd(total_ms),
+        "p95_total_ms": _nanpercentile(total_ms, 95.0),
+        "p99_total_ms": _nanpercentile(total_ms, 99.0),
         "max_step_ms": _nanmax(step_ms),
         "max_total_ms": _nanmax(total_ms),
         "fps_step": 1000.0 / avg_step_ms if avg_step_ms > 0 else float("nan"),
@@ -336,6 +342,14 @@ def _nanmean(values: np.ndarray) -> float:
 
 def _nanmax(values: np.ndarray) -> float:
     return float(np.nanmax(values)) if np.any(~np.isnan(values)) else float("nan")
+
+
+def _nanstd(values: np.ndarray) -> float:
+    return float(np.nanstd(values)) if np.any(~np.isnan(values)) else float("nan")
+
+
+def _nanpercentile(values: np.ndarray, percentile: float) -> float:
+    return float(np.nanpercentile(values, percentile)) if np.any(~np.isnan(values)) else float("nan")
 
 
 def save_render_cut(

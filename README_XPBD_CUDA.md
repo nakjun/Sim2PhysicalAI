@@ -43,8 +43,8 @@ Each run writes metrics to `outputs/<run-name>/` by default:
 - `metrics.csv`: per-frame step, render, total, GPU utilization, memory,
   temperature, power, CUDA context memory, and quality metrics.
 - `summary.json`: aggregate averages and peaks such as `avg_step_ms`,
-  `avg_total_ms`, `fps_step`, `fps_total`, `peak_gpu_memory_used_mb`, and
-  `peak_cuda_context_used_mb`.
+  `avg_total_ms`, `fps_step`, `fps_total`, `p95_step_ms`, `p99_step_ms`,
+  `peak_gpu_memory_used_mb`, and `peak_cuda_context_used_mb`.
 
 `avg_step_ms` and `fps_step` are pure simulation timings. `avg_total_ms` and
 `fps_total` include render-cut saving when enabled, but exclude metric sampling

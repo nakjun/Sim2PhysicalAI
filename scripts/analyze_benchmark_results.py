@@ -24,6 +24,12 @@ class BenchmarkRow:
     frames: int
     avg_step_ms: float
     avg_total_ms: float
+    std_step_ms: float
+    p95_step_ms: float
+    p99_step_ms: float
+    std_total_ms: float
+    p95_total_ms: float
+    p99_total_ms: float
     fps_step: float
     fps_total: float
     avg_gpu_util_pct: float
@@ -58,6 +64,7 @@ def main() -> None:
     plot_fps(rows, args.output_dir, args.title)
     plot_speedup(comparison, args.output_dir, args.title)
     plot_quality_tradeoff(comparison, args.output_dir, args.title)
+    plot_tail_latency(rows, args.output_dir, args.title)
     plot_gpu_metrics(rows, args.output_dir, args.title)
 
     print(f"analysis_input={args.aggregate}")
@@ -79,6 +86,12 @@ def read_rows(path: Path) -> list[BenchmarkRow]:
                     frames=int(float(raw["frames"])),
                     avg_step_ms=to_float(raw["avg_step_ms"]),
                     avg_total_ms=to_float(raw["avg_total_ms"]),
+                    std_step_ms=to_float(raw.get("std_step_ms", "")),
+                    p95_step_ms=to_float(raw.get("p95_step_ms", "")),
+                    p99_step_ms=to_float(raw.get("p99_step_ms", "")),
+                    std_total_ms=to_float(raw.get("std_total_ms", "")),
+                    p95_total_ms=to_float(raw.get("p95_total_ms", "")),
+                    p99_total_ms=to_float(raw.get("p99_total_ms", "")),
                     fps_step=to_float(raw["fps_step"]),
                     fps_total=to_float(raw["fps_total"]),
                     avg_gpu_util_pct=to_float(raw["avg_gpu_util_pct"]),
@@ -124,6 +137,10 @@ def build_comparison(rows: Iterable[BenchmarkRow]) -> list[dict[str, float | int
                 "qos_avg_step_ms": qos.avg_step_ms,
                 "uniform_fps_step": uniform.fps_step,
                 "qos_fps_step": qos.fps_step,
+                "uniform_p95_step_ms": uniform.p95_step_ms,
+                "qos_p95_step_ms": qos.p95_step_ms,
+                "uniform_p99_step_ms": uniform.p99_step_ms,
+                "qos_p99_step_ms": qos.p99_step_ms,
                 "speedup_x": speedup,
                 "step_time_reduction_pct": reduction,
                 "uniform_high_constraint_rms": uniform.avg_high_constraint_rms,
@@ -232,6 +249,34 @@ def plot_gpu_metrics(rows: list[BenchmarkRow], output_dir: Path, title: str) -> 
     fig.suptitle(f"{title}: GPU Metrics")
     fig.tight_layout()
     save_figure(fig, output_dir / "figure_gpu_metrics")
+
+
+def plot_tail_latency(rows: list[BenchmarkRow], output_dir: Path, title: str) -> None:
+    sizes, uniform_p95, qos_p95 = series_by_mode(rows, "p95_step_ms")
+    _, uniform_p99, qos_p99 = series_by_mode(rows, "p99_step_ms")
+
+    fig, axes = plt.subplots(1, 2, figsize=(9.2, 3.8), sharey=True)
+    x = np.arange(len(sizes))
+    width = 0.36
+    labels = [f"{s}x{s}" for s in sizes]
+
+    axes[0].bar(x - width / 2, uniform_p95, width, label="Uniform", color="#4c78a8")
+    axes[0].bar(x + width / 2, qos_p95, width, label="QoS", color="#f58518")
+    axes[0].set_title("P95 step time")
+    axes[0].set_xticks(x, labels, rotation=20)
+    axes[0].set_ylabel("Step time (ms)")
+    axes[0].grid(axis="y", alpha=0.25)
+    axes[0].legend(frameon=False)
+
+    axes[1].bar(x - width / 2, uniform_p99, width, label="Uniform", color="#4c78a8")
+    axes[1].bar(x + width / 2, qos_p99, width, label="QoS", color="#f58518")
+    axes[1].set_title("P99 step time")
+    axes[1].set_xticks(x, labels, rotation=20)
+    axes[1].grid(axis="y", alpha=0.25)
+    axes[1].legend(frameon=False)
+
+    fig.suptitle(f"{title}: Tail Latency")
+    save_figure(fig, output_dir / "figure_tail_latency")
 
 
 def plot_quality_tradeoff(comparison: list[dict[str, float | int]], output_dir: Path, title: str) -> None:
