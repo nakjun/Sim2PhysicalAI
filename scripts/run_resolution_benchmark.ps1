@@ -11,6 +11,9 @@ param(
     [switch]$PriorityRender,
     [switch]$QoSOnly,
     [switch]$UniformOnly,
+    [switch]$AdaptiveOnly,
+    [double]$AdaptiveThreshold = 0.20,
+    [double]$AdaptiveMinSavedWork = 1000000.0,
     [switch]$SkipAnalysis
 )
 
@@ -20,8 +23,12 @@ $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $ProjectRoot = Resolve-Path (Join-Path $ScriptDir "..")
 Set-Location $ProjectRoot
 
-if ($QoSOnly -and $UniformOnly) {
-    throw "Use only one of -QoSOnly or -UniformOnly."
+$onlyCount = 0
+if ($QoSOnly) { $onlyCount += 1 }
+if ($UniformOnly) { $onlyCount += 1 }
+if ($AdaptiveOnly) { $onlyCount += 1 }
+if ($onlyCount -gt 1) {
+    throw "Use only one of -QoSOnly, -UniformOnly, or -AdaptiveOnly."
 }
 
 $timestamp = Get-Date -Format "yyyyMMdd_HHmmss"
@@ -38,11 +45,16 @@ $sizeList = $Sizes.Split(",") | ForEach-Object {
 }
 
 $modes = @()
-if (-not $QoSOnly) {
+if ($UniformOnly) {
     $modes += "uniform"
-}
-if (-not $UniformOnly) {
+} elseif ($QoSOnly) {
     $modes += "qos"
+} elseif ($AdaptiveOnly) {
+    $modes += "adaptive"
+} else {
+    $modes += "uniform"
+    $modes += "qos"
+    $modes += "adaptive"
 }
 
 Write-Host "=== XPBD Resolution Benchmark ==="
@@ -51,6 +63,8 @@ Write-Host "Frames      : $Frames"
 Write-Host "WarmupFrames: $WarmupFrames"
 Write-Host "Substeps    : $Substeps"
 Write-Host "Iterations  : $Iterations"
+Write-Host "AdaptiveThr : $AdaptiveThreshold"
+Write-Host "AdaptiveMin : $AdaptiveMinSavedWork"
 Write-Host "Sizes       : $($sizeList -join ', ')"
 Write-Host "Modes       : $($modes -join ', ')"
 Write-Host "OutputDir   : $OutputDir"
@@ -74,9 +88,11 @@ foreach ($size in $sizeList) {
             "--run-name", "$runName"
         )
 
-        if ($mode -eq "qos") {
-            $cmdArgs += "--qos"
-        }
+        $cmdArgs += @(
+            "--qos-mode", $mode,
+            "--qos-adaptive-threshold", "$AdaptiveThreshold",
+            "--qos-adaptive-min-saved-work", "$AdaptiveMinSavedWork"
+        )
 
         if ($RenderCuts) {
             $renderDir = Join-Path $OutputDir "${runName}_cuts"
@@ -102,7 +118,12 @@ $rows = foreach ($path in $summaryPaths) {
     $summary = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json
     [pscustomobject]@{
         run_name = $summary.run_name
-        mode = $(if ($summary.qos) { "qos" } else { "uniform" })
+        mode = $summary.qos_mode
+        active_solver_mode = $summary.active_solver_mode
+        estimated_qos_savings_ratio = $summary.estimated_qos_savings_ratio
+        estimated_qos_saved_work = $summary.estimated_qos_saved_work
+        qos_adaptive_threshold = $summary.qos_adaptive_threshold
+        qos_adaptive_min_saved_work = $summary.qos_adaptive_min_saved_work
         width = $summary.width
         height = $summary.height
         frames = $summary.frames

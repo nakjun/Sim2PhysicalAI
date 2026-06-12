@@ -29,7 +29,15 @@ def main() -> None:
     parser.add_argument("--warmup-frames", type=int, default=10)
     parser.add_argument("--substeps", type=int, default=4)
     parser.add_argument("--iterations", type=int, default=6)
-    parser.add_argument("--qos", action="store_true", help="Enable QoS-aware adaptive iterations")
+    parser.add_argument("--qos", action="store_true", help="Enable QoS mode; equivalent to --qos-mode qos")
+    parser.add_argument(
+        "--qos-mode",
+        choices=("uniform", "qos", "adaptive"),
+        default="uniform",
+        help="Solver scheduling mode",
+    )
+    parser.add_argument("--qos-adaptive-threshold", type=float, default=0.20)
+    parser.add_argument("--qos-adaptive-min-saved-work", type=float, default=1_000_000.0)
     parser.add_argument("--qos-gaze-radius", type=float, default=1.5)
     parser.add_argument("--qos-hand-radius", type=float, default=0.75)
     parser.add_argument("--qos-contact-radius", type=float, default=0.25)
@@ -62,8 +70,12 @@ def main() -> None:
     if not args.no_metrics:
         output_dir.mkdir(parents=True, exist_ok=True)
 
+    requested_mode = "qos" if args.qos and args.qos_mode == "uniform" else args.qos_mode
     qos = QoSConfig(
-        enabled=args.qos,
+        enabled=requested_mode != "uniform",
+        mode=requested_mode,
+        adaptive_threshold=args.qos_adaptive_threshold,
+        adaptive_min_saved_work=args.qos_adaptive_min_saved_work,
         gaze_radius=args.qos_gaze_radius,
         hand_radius=args.qos_hand_radius,
         contact_radius=args.qos_contact_radius,
@@ -144,6 +156,10 @@ def main() -> None:
                 "quality_sample_ms": quality_sample_ms,
                 "solver_passes": stats.solver_passes,
                 "qos_enabled": stats.qos_enabled,
+                "qos_mode": stats.qos_mode,
+                "active_solver_mode": stats.active_solver_mode,
+                "estimated_qos_savings_ratio": stats.estimated_qos_savings_ratio,
+                "estimated_qos_saved_work": stats.estimated_qos_saved_work,
                 **quality_metrics,
                 **gpu_metrics,
             }
@@ -156,7 +172,10 @@ def main() -> None:
 
     print(f"frames={args.frames}")
     print(f"resolution={args.width}x{args.height}")
-    print(f"qos={args.qos}")
+    print(f"qos_mode={summary['qos_mode']}")
+    print(f"active_solver_mode={summary['active_solver_mode']}")
+    print(f"estimated_qos_savings_ratio={summary['estimated_qos_savings_ratio']:.3f}")
+    print(f"estimated_qos_saved_work={summary['estimated_qos_saved_work']:.0f}")
     print(f"avg_step_ms={summary['avg_step_ms']:.3f}")
     print(f"avg_total_ms={summary['avg_total_ms']:.3f}")
     print(f"fps_step={summary['fps_step']:.2f}")
@@ -254,6 +273,7 @@ def build_summary(
     medium_rms = _column(rows, "medium_constraint_rms")
     contact_pen = _column(rows, "contact_max_penetration")
     quality_sample = _column(rows, "quality_sample_ms")
+    requested_mode = "qos" if args.qos and args.qos_mode == "uniform" else args.qos_mode
 
     avg_step_ms = _nanmean(step_ms)
     avg_total_ms = _nanmean(total_ms)
@@ -266,7 +286,13 @@ def build_summary(
         "height": args.height,
         "substeps": args.substeps,
         "iterations": args.iterations,
-        "qos": args.qos,
+        "qos": requested_mode != "uniform",
+        "qos_mode": requested_mode,
+        "active_solver_mode": rows[-1].get("active_solver_mode", "uniform") if rows else "uniform",
+        "estimated_qos_savings_ratio": _last_float(rows, "estimated_qos_savings_ratio"),
+        "estimated_qos_saved_work": _last_float(rows, "estimated_qos_saved_work"),
+        "qos_adaptive_threshold": args.qos_adaptive_threshold,
+        "qos_adaptive_min_saved_work": args.qos_adaptive_min_saved_work,
         "qos_low_iterations": args.qos_low_iterations,
         "qos_medium_extra": args.qos_medium_extra,
         "qos_high_extra": args.qos_high_extra,
@@ -337,6 +363,15 @@ def _parse_float(value: str) -> float:
 
 def _column(rows: list[dict[str, object]], key: str) -> np.ndarray:
     return np.asarray([row.get(key, np.nan) for row in rows], dtype=np.float64)
+
+
+def _last_float(rows: list[dict[str, object]], key: str) -> float:
+    if not rows:
+        return float("nan")
+    try:
+        return float(rows[-1].get(key, float("nan")))
+    except (TypeError, ValueError):
+        return float("nan")
 
 
 def _nanmean(values: np.ndarray) -> float:

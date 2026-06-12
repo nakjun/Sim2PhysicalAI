@@ -39,6 +39,9 @@ class QoSConfig:
     """Perceptual priority settings for adaptive XPBD scheduling."""
 
     enabled: bool = False
+    mode: str = "uniform"
+    adaptive_threshold: float = 0.20
+    adaptive_min_saved_work: float = 1_000_000.0
     gaze_radius: float = 1.5
     hand_radius: float = 0.75
     contact_radius: float = 0.25
@@ -62,6 +65,10 @@ class SchedulerStats:
     shear_batches: int = 0
     bending_batches: int = 0
     qos_enabled: bool = False
+    qos_mode: str = "uniform"
+    active_solver_mode: str = "uniform"
+    estimated_qos_savings_ratio: float = 0.0
+    estimated_qos_saved_work: float = 0.0
     solver_passes: int = 0
 
 
@@ -178,6 +185,14 @@ class XPBDClothSimulator:
         self.ground_friction = 0.35
         self.qos_medium_batches = self._empty_qos_batches()
         self.qos_high_batches = self._empty_qos_batches()
+        self.qos_work_estimate: dict[str, float] = {
+            "uniform_work": 0.0,
+            "qos_work": 0.0,
+            "saved_work": 0.0,
+            "estimated_savings_ratio": 0.0,
+            "medium_constraint_ratio": 0.0,
+            "high_constraint_ratio": 0.0,
+        }
         self.h_qos_particle_priority = np.ones(self.num_particles, dtype=np.float32)
         self.h_qos_constraint_priority: dict[str, np.ndarray] = {
             "stretch": np.ones(self.num_stretch_constraints, dtype=np.float32),
@@ -222,6 +237,8 @@ class XPBDClothSimulator:
 
         started = time.perf_counter()
         dt_sub = self.dt / float(self.substeps)
+        active_mode = self._active_solver_mode()
+        passes = 0
 
         for _ in range(self.substeps):
             predict_positions_kernel[self.blocks_particles, self.threads_per_block](
@@ -256,7 +273,7 @@ class XPBDClothSimulator:
 
             self._reset_lambdas()
             self._update_qos_priorities()
-            passes = self._solve_constraints(dt_sub)
+            passes = self._solve_constraints(dt_sub, active_mode)
 
             update_velocity_kernel[self.blocks_particles, self.threads_per_block](
                 self.d_pos,
@@ -276,6 +293,10 @@ class XPBDClothSimulator:
             shear_batches=len(self.shear_batches),
             bending_batches=len(self.bending_batches),
             qos_enabled=self.qos.enabled,
+            qos_mode=self.qos.mode,
+            active_solver_mode=active_mode,
+            estimated_qos_savings_ratio=self.qos_work_estimate["estimated_savings_ratio"],
+            estimated_qos_saved_work=self.qos_work_estimate["saved_work"],
             solver_passes=passes,
         )
         return self.stats
@@ -354,40 +375,9 @@ class XPBDClothSimulator:
             "contact_active_particle_ratio": float(np.mean(sphere_pen > 1e-6)) if sphere_pen.size else 0.0,
         }
 
-    def _solve_constraints(self, dt_sub: float) -> int:
-        if not self.qos.enabled:
-            for _ in range(self.solver_iterations):
-                self._solve_constraint_family(
-                    self.d_stretch,
-                    self.d_stretch_rest,
-                    self.d_stretch_lambda,
-                    self.d_stretch_priority,
-                    self.stretch_batches,
-                    dt_sub,
-                    self.material.stretch_compliance,
-                    -1.0,
-                )
-                self._solve_constraint_family(
-                    self.d_shear,
-                    self.d_shear_rest,
-                    self.d_shear_lambda,
-                    self.d_shear_priority,
-                    self.shear_batches,
-                    dt_sub,
-                    self.material.shear_compliance,
-                    -1.0,
-                )
-                self._solve_constraint_family(
-                    self.d_bending,
-                    self.d_bending_rest,
-                    self.d_bending_lambda,
-                    self.d_bending_priority,
-                    self.bending_batches,
-                    dt_sub,
-                    self.material.bending_compliance,
-                    -1.0,
-                )
-            return self.solver_iterations
+    def _solve_constraints(self, dt_sub: float, active_mode: str) -> int:
+        if active_mode == "uniform":
+            return self._solve_uniform_constraints(dt_sub)
 
         schedule = (
             (
@@ -445,6 +435,40 @@ class XPBDClothSimulator:
                 )
         return total_passes
 
+    def _solve_uniform_constraints(self, dt_sub: float) -> int:
+        for _ in range(self.solver_iterations):
+            self._solve_constraint_family(
+                self.d_stretch,
+                self.d_stretch_rest,
+                self.d_stretch_lambda,
+                self.d_stretch_priority,
+                self.stretch_batches,
+                dt_sub,
+                self.material.stretch_compliance,
+                -1.0,
+            )
+            self._solve_constraint_family(
+                self.d_shear,
+                self.d_shear_rest,
+                self.d_shear_lambda,
+                self.d_shear_priority,
+                self.shear_batches,
+                dt_sub,
+                self.material.shear_compliance,
+                -1.0,
+            )
+            self._solve_constraint_family(
+                self.d_bending,
+                self.d_bending_rest,
+                self.d_bending_lambda,
+                self.d_bending_priority,
+                self.bending_batches,
+                dt_sub,
+                self.material.bending_compliance,
+                -1.0,
+            )
+        return self.solver_iterations
+
     def _empty_qos_batches(self):
         return {"stretch": [], "shear": [], "bending": []}
 
@@ -465,6 +489,35 @@ class XPBDClothSimulator:
             "stretch": self._filter_batches(self.h_stretch_batches, self.h_stretch, particle_priority, self.qos.high_threshold),
             "shear": self._filter_batches(self.h_shear_batches, self.h_shear, particle_priority, self.qos.high_threshold),
             "bending": self._filter_batches(self.h_bending_batches, self.h_bending, particle_priority, self.qos.high_threshold),
+        }
+        self.qos_work_estimate = self._estimate_qos_work()
+
+    def _estimate_qos_work(self) -> dict[str, float]:
+        total_constraints = (
+            self.num_stretch_constraints
+            + self.num_shear_constraints
+            + self.num_bending_constraints
+        )
+        medium_constraints = _count_device_batch_items(self.qos_medium_batches)
+        high_constraints = _count_device_batch_items(self.qos_high_batches)
+        uniform_work = float(total_constraints * max(0, self.solver_iterations))
+        qos_work = float(
+            total_constraints * max(0, self.qos.low_iterations)
+            + medium_constraints * max(0, self.qos.medium_extra_iterations)
+            + high_constraints * max(0, self.qos.high_extra_iterations)
+        )
+        saved_work = max(0.0, uniform_work - qos_work)
+        if uniform_work <= 0.0:
+            savings_ratio = 0.0
+        else:
+            savings_ratio = max(0.0, 1.0 - qos_work / uniform_work)
+        return {
+            "uniform_work": uniform_work,
+            "qos_work": qos_work,
+            "saved_work": saved_work,
+            "estimated_savings_ratio": savings_ratio,
+            "medium_constraint_ratio": medium_constraints / total_constraints if total_constraints else 0.0,
+            "high_constraint_ratio": high_constraints / total_constraints if total_constraints else 0.0,
         }
 
     def _compute_host_particle_priority(self) -> np.ndarray:
@@ -562,7 +615,7 @@ class XPBDClothSimulator:
             reset_lambdas_kernel[blocks, self.threads_per_block](lambdas, count)
 
     def _update_qos_priorities(self) -> None:
-        if not self.qos.enabled:
+        if self._active_solver_mode() == "uniform":
             return
 
         compute_particle_priority_kernel[self.blocks_particles, self.threads_per_block](
@@ -591,6 +644,21 @@ class XPBDClothSimulator:
             compute_constraint_priority_kernel[blocks, self.threads_per_block](
                 self.d_particle_priority, constraints, priority, count
             )
+
+    def _active_solver_mode(self) -> str:
+        mode = self.qos.mode.lower()
+        if not self.qos.enabled or mode == "uniform":
+            return "uniform"
+        if mode == "qos":
+            return "qos"
+        if mode == "adaptive":
+            if (
+                self.qos_work_estimate["estimated_savings_ratio"] >= self.qos.adaptive_threshold
+                and self.qos_work_estimate["saved_work"] >= self.qos.adaptive_min_saved_work
+            ):
+                return "qos"
+            return "uniform"
+        raise ValueError("QoS mode must be one of: uniform, qos, adaptive")
 
     def _build_initial_positions(self, initial_height: float) -> np.ndarray:
         pos = np.zeros((self.num_particles, 3), dtype=np.float32)
@@ -672,6 +740,14 @@ def _to_device_batches(batches: list[np.ndarray]):
 
 def _ceil_div(n: int, d: int) -> int:
     return (int(n) + int(d) - 1) // int(d)
+
+
+def _count_device_batch_items(batch_groups: dict[str, list]) -> int:
+    count = 0
+    for batches in batch_groups.values():
+        for batch in batches:
+            count += int(batch.shape[0])
+    return count
 
 
 def _concat_or_empty(parts: list[np.ndarray]) -> np.ndarray:

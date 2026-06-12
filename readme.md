@@ -62,7 +62,21 @@ contribution is a constraint-level QoS scheduling framework for XPBD:
    - This avoids launching full batches only to skip work inside the kernel.
    - The result is a real reduction in high-resolution solver work.
 
-4. **Quality-Speed Trade-off Metrics**
+4. **Overhead-Aware Adaptive QoS**
+   - QoS is not always beneficial because priority and batch scheduling have
+     fixed overhead.
+   - Adaptive mode estimates uniform work and QoS work in constraint-pass units.
+   - QoS is activated only when both:
+
+```text
+estimated_savings_ratio >= adaptive_threshold
+saved_constraint_pass_work >= adaptive_min_saved_work
+```
+
+   - This is designed to keep low-resolution cases close to uniform XPBD while
+     preserving QoS speedups at high resolutions.
+
+5. **Quality-Speed Trade-off Metrics**
    - The benchmark records all/medium/high-priority constraint RMS violation.
    - Sphere contact penetration is logged.
    - The generated comparison CSV includes high-priority RMS ratio:
@@ -74,7 +88,7 @@ QoS high-priority RMS / Uniform high-priority RMS
 This is the current proxy for evaluating whether perceived or interaction-local
 quality is preserved.
 
-5. **Paper-Oriented Benchmark Pipeline**
+6. **Paper-Oriented Benchmark Pipeline**
    - Runs uniform vs QoS across resolutions.
    - Records average, p95, and p99 simulation step time.
    - Records GPU utilization, memory, temperature, and power.
@@ -129,6 +143,7 @@ python examples\run_cloth.py --width 64 --height 64 --frames 120 --qos --render-
 python examples\run_cloth.py --width 64 --height 64 --frames 120 --qos --render-dir outputs\priority --render-mode priority
 python examples\run_cloth.py --width 64 --height 64 --frames 120 --run-name bench_64
 python examples\run_cloth.py --width 64 --height 64 --frames 120 --qos --run-name qos_perceived_64
+python examples\run_cloth.py --width 64 --height 64 --frames 120 --qos-mode adaptive --run-name adaptive_64
 ```
 
 The first simulation run includes Numba CUDA compilation time. Use
@@ -175,7 +190,7 @@ The main current quality proxy is high-priority constraint RMS.
 
 ## Resolution Benchmark
 
-Run uniform and QoS modes across resolutions:
+Run uniform, QoS, and adaptive QoS modes across resolutions:
 
 ```powershell
 .\scripts\run_resolution_benchmark.ps1 -Frames 500
@@ -207,6 +222,8 @@ Useful options:
 .\scripts\run_resolution_benchmark.ps1 -Frames 500 -WarmupFrames 20
 .\scripts\run_resolution_benchmark.ps1 -Frames 120 -QoSOnly
 .\scripts\run_resolution_benchmark.ps1 -Frames 120 -UniformOnly
+.\scripts\run_resolution_benchmark.ps1 -Frames 120 -AdaptiveOnly
+.\scripts\run_resolution_benchmark.ps1 -Frames 120 -AdaptiveThreshold 0.2 -AdaptiveMinSavedWork 1000000
 .\scripts\run_resolution_benchmark.ps1 -Frames 120 -SkipAnalysis
 ```
 
@@ -234,7 +251,8 @@ quality = sim.compute_quality_metrics(positions)
 High-priority next steps:
 
 1. Add overhead-aware switching so QoS is disabled or simplified at low
-   resolutions.
+   resolutions. Initial adaptive mode is implemented; it now needs full
+   benchmark validation.
 2. Tune QoS budgets to keep high-priority RMS ratio under 1.05 at 1024-2048.
 3. Replace static QoS masks with dynamic gaze/hand/contact updates.
 4. Add contact-history-aware priority from actual collision response.

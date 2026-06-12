@@ -19,6 +19,9 @@ import numpy as np
 class BenchmarkRow:
     run_name: str
     mode: str
+    active_solver_mode: str
+    estimated_qos_savings_ratio: float
+    estimated_qos_saved_work: float
     width: int
     height: int
     frames: int
@@ -81,6 +84,9 @@ def read_rows(path: Path) -> list[BenchmarkRow]:
                 BenchmarkRow(
                     run_name=raw["run_name"],
                     mode=raw["mode"],
+                    active_solver_mode=raw.get("active_solver_mode", raw["mode"]),
+                    estimated_qos_savings_ratio=to_float(raw.get("estimated_qos_savings_ratio", "")),
+                    estimated_qos_saved_work=to_float(raw.get("estimated_qos_saved_work", "")),
                     width=int(float(raw["width"])),
                     height=int(float(raw["height"])),
                     frames=int(float(raw["frames"])),
@@ -118,59 +124,74 @@ def build_comparison(rows: Iterable[BenchmarkRow]) -> list[dict[str, float | int
     comparison: list[dict[str, float | int]] = []
     for size in sorted(by_size):
         modes = by_size[size]
-        if "uniform" not in modes or "qos" not in modes:
+        if "uniform" not in modes:
             continue
         uniform = modes["uniform"]
-        qos = modes["qos"]
-        speedup = uniform.avg_step_ms / qos.avg_step_ms if qos.avg_step_ms > 0 else np.nan
-        reduction = (1.0 - qos.avg_step_ms / uniform.avg_step_ms) * 100.0 if uniform.avg_step_ms > 0 else np.nan
-        high_error_ratio = (
-            qos.avg_high_constraint_rms / uniform.avg_high_constraint_rms
-            if uniform.avg_high_constraint_rms > 0
-            else np.nan
-        )
-        comparison.append(
-            {
-                "width": size,
-                "height": size,
-                "uniform_avg_step_ms": uniform.avg_step_ms,
-                "qos_avg_step_ms": qos.avg_step_ms,
-                "uniform_fps_step": uniform.fps_step,
-                "qos_fps_step": qos.fps_step,
-                "uniform_p95_step_ms": uniform.p95_step_ms,
-                "qos_p95_step_ms": qos.p95_step_ms,
-                "uniform_p99_step_ms": uniform.p99_step_ms,
-                "qos_p99_step_ms": qos.p99_step_ms,
-                "speedup_x": speedup,
-                "step_time_reduction_pct": reduction,
-                "uniform_high_constraint_rms": uniform.avg_high_constraint_rms,
-                "qos_high_constraint_rms": qos.avg_high_constraint_rms,
-                "high_constraint_rms_ratio": high_error_ratio,
-                "uniform_contact_penetration": uniform.avg_contact_max_penetration,
-                "qos_contact_penetration": qos.avg_contact_max_penetration,
-                "uniform_peak_memory_mb": uniform.peak_gpu_memory_used_mb,
-                "qos_peak_memory_mb": qos.peak_gpu_memory_used_mb,
-            }
-        )
+        for mode_name in ("qos", "adaptive"):
+            if mode_name not in modes:
+                continue
+            candidate = modes[mode_name]
+            speedup = uniform.avg_step_ms / candidate.avg_step_ms if candidate.avg_step_ms > 0 else np.nan
+            reduction = (
+                (1.0 - candidate.avg_step_ms / uniform.avg_step_ms) * 100.0
+                if uniform.avg_step_ms > 0
+                else np.nan
+            )
+            high_error_ratio = (
+                candidate.avg_high_constraint_rms / uniform.avg_high_constraint_rms
+                if uniform.avg_high_constraint_rms > 0
+                else np.nan
+            )
+            comparison.append(
+                {
+                    "width": size,
+                    "height": size,
+                    "mode": mode_name,
+                    "active_solver_mode": candidate.active_solver_mode,
+                    "estimated_qos_savings_ratio": candidate.estimated_qos_savings_ratio,
+                    "estimated_qos_saved_work": candidate.estimated_qos_saved_work,
+                    "uniform_avg_step_ms": uniform.avg_step_ms,
+                    "candidate_avg_step_ms": candidate.avg_step_ms,
+                    "uniform_fps_step": uniform.fps_step,
+                    "candidate_fps_step": candidate.fps_step,
+                    "uniform_p95_step_ms": uniform.p95_step_ms,
+                    "candidate_p95_step_ms": candidate.p95_step_ms,
+                    "uniform_p99_step_ms": uniform.p99_step_ms,
+                    "candidate_p99_step_ms": candidate.p99_step_ms,
+                    "speedup_x": speedup,
+                    "step_time_reduction_pct": reduction,
+                    "uniform_high_constraint_rms": uniform.avg_high_constraint_rms,
+                    "candidate_high_constraint_rms": candidate.avg_high_constraint_rms,
+                    "high_constraint_rms_ratio": high_error_ratio,
+                    "uniform_contact_penetration": uniform.avg_contact_max_penetration,
+                    "candidate_contact_penetration": candidate.avg_contact_max_penetration,
+                    "uniform_peak_memory_mb": uniform.peak_gpu_memory_used_mb,
+                    "candidate_peak_memory_mb": candidate.peak_gpu_memory_used_mb,
+                }
+            )
     return comparison
 
 
 def write_comparison_csv(path: Path, rows: list[dict[str, float | int]]) -> None:
     if not rows:
         return
+    fieldnames = sorted({key for row in rows for key in row.keys()})
     with path.open("w", newline="", encoding="utf-8") as f:
-        writer = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
+        writer = csv.DictWriter(f, fieldnames=fieldnames)
         writer.writeheader()
         writer.writerows(rows)
 
 
 def plot_step_time(rows: list[BenchmarkRow], output_dir: Path, title: str) -> None:
-    sizes, uniform, qos = series_by_mode(rows, "avg_step_ms")
+    sizes = available_sizes(rows)
+    modes = available_modes(rows)
     fig, ax = plt.subplots(figsize=(6.4, 4.2))
     x = np.arange(len(sizes))
-    width = 0.36
-    ax.bar(x - width / 2, uniform, width, label="Uniform XPBD", color="#4c78a8")
-    ax.bar(x + width / 2, qos, width, label="QoS XPBD", color="#f58518")
+    width = 0.72 / max(1, len(modes))
+    for i, mode in enumerate(modes):
+        values = series_for_mode(rows, sizes, mode, "avg_step_ms")
+        offset = (i - (len(modes) - 1) / 2) * width
+        ax.bar(x + offset, values, width, label=mode_label(mode), color=mode_color(mode))
     ax.set_xticks(x, [f"{s}x{s}" for s in sizes])
     ax.set_ylabel("Average simulation step time (ms)")
     ax.set_xlabel("Cloth resolution")
@@ -182,10 +203,17 @@ def plot_step_time(rows: list[BenchmarkRow], output_dir: Path, title: str) -> No
 
 
 def plot_fps(rows: list[BenchmarkRow], output_dir: Path, title: str) -> None:
-    sizes, uniform, qos = series_by_mode(rows, "fps_step")
+    sizes = available_sizes(rows)
     fig, ax = plt.subplots(figsize=(6.4, 4.2))
-    ax.plot(sizes, uniform, marker="o", linewidth=2.2, label="Uniform XPBD", color="#4c78a8")
-    ax.plot(sizes, qos, marker="s", linewidth=2.2, label="QoS XPBD", color="#f58518")
+    for mode in available_modes(rows):
+        ax.plot(
+            sizes,
+            series_for_mode(rows, sizes, mode, "fps_step"),
+            marker=mode_marker(mode),
+            linewidth=2.2,
+            label=mode_label(mode),
+            color=mode_color(mode),
+        )
     ax.axhline(60.0, linestyle="--", linewidth=1.2, color="#777777", label="60 FPS")
     ax.set_xscale("log", base=2)
     ax.set_xticks(sizes, [f"{s}x{s}" for s in sizes])
@@ -200,36 +228,52 @@ def plot_fps(rows: list[BenchmarkRow], output_dir: Path, title: str) -> None:
 def plot_speedup(comparison: list[dict[str, float | int]], output_dir: Path, title: str) -> None:
     if not comparison:
         return
-    sizes = [int(row["width"]) for row in comparison]
-    speedup = [float(row["speedup_x"]) for row in comparison]
-    reduction = [float(row["step_time_reduction_pct"]) for row in comparison]
+    modes = sorted({str(row["mode"]) for row in comparison})
+    sizes = sorted({int(row["width"]) for row in comparison})
 
     fig, ax = plt.subplots(figsize=(6.4, 4.2))
-    bars = ax.bar([f"{s}x{s}" for s in sizes], speedup, color="#54a24b", width=0.55)
+    x = np.arange(len(sizes))
+    width = 0.72 / max(1, len(modes))
+    bars_and_labels = []
+    for i, mode in enumerate(modes):
+        values = comparison_series(comparison, sizes, mode, "speedup_x")
+        reductions = comparison_series(comparison, sizes, mode, "step_time_reduction_pct")
+        offset = (i - (len(modes) - 1) / 2) * width
+        bars = ax.bar(x + offset, values, width, color=mode_color(mode), label=mode_label(mode))
+        bars_and_labels.append((bars, reductions))
     ax.axhline(1.0, linestyle="--", linewidth=1.2, color="#777777")
+    ax.set_xticks(x, [f"{s}x{s}" for s in sizes])
     ax.set_ylabel("Speedup over uniform XPBD (x)")
     ax.set_xlabel("Cloth resolution")
     ax.set_title(f"{title}: QoS Speedup")
     ax.grid(axis="y", alpha=0.25)
-    for bar, pct in zip(bars, reduction):
-        ax.text(
-            bar.get_x() + bar.get_width() / 2,
-            bar.get_height(),
-            f"{bar.get_height():.2f}x\n{pct:.1f}%",
-            ha="center",
-            va="bottom",
-            fontsize=9,
-        )
+    ax.legend(frameon=False)
+    for bars, reductions in bars_and_labels:
+        for bar, pct in zip(bars, reductions):
+            ax.text(
+                bar.get_x() + bar.get_width() / 2,
+                bar.get_height(),
+                f"{bar.get_height():.2f}x\n{pct:.1f}%",
+                ha="center",
+                va="bottom",
+                fontsize=8,
+            )
     save_figure(fig, output_dir / "figure_speedup")
 
 
 def plot_gpu_metrics(rows: list[BenchmarkRow], output_dir: Path, title: str) -> None:
-    sizes, uniform_util, qos_util = series_by_mode(rows, "avg_gpu_util_pct")
-    _, uniform_mem, qos_mem = series_by_mode(rows, "peak_gpu_memory_used_mb")
+    sizes = available_sizes(rows)
 
     fig, axes = plt.subplots(1, 2, figsize=(9.2, 3.8))
-    axes[0].plot(sizes, uniform_util, marker="o", linewidth=2.0, label="Uniform", color="#4c78a8")
-    axes[0].plot(sizes, qos_util, marker="s", linewidth=2.0, label="QoS", color="#f58518")
+    for mode in available_modes(rows):
+        axes[0].plot(
+            sizes,
+            series_for_mode(rows, sizes, mode, "avg_gpu_util_pct"),
+            marker=mode_marker(mode),
+            linewidth=2.0,
+            label=mode_label(mode),
+            color=mode_color(mode),
+        )
     axes[0].set_xscale("log", base=2)
     axes[0].set_xticks(sizes, [str(s) for s in sizes])
     axes[0].set_xlabel("Resolution")
@@ -237,8 +281,15 @@ def plot_gpu_metrics(rows: list[BenchmarkRow], output_dir: Path, title: str) -> 
     axes[0].grid(alpha=0.25)
     axes[0].legend(frameon=False)
 
-    axes[1].plot(sizes, uniform_mem, marker="o", linewidth=2.0, label="Uniform", color="#4c78a8")
-    axes[1].plot(sizes, qos_mem, marker="s", linewidth=2.0, label="QoS", color="#f58518")
+    for mode in available_modes(rows):
+        axes[1].plot(
+            sizes,
+            series_for_mode(rows, sizes, mode, "peak_gpu_memory_used_mb"),
+            marker=mode_marker(mode),
+            linewidth=2.0,
+            label=mode_label(mode),
+            color=mode_color(mode),
+        )
     axes[1].set_xscale("log", base=2)
     axes[1].set_xticks(sizes, [str(s) for s in sizes])
     axes[1].set_xlabel("Resolution")
@@ -252,24 +303,26 @@ def plot_gpu_metrics(rows: list[BenchmarkRow], output_dir: Path, title: str) -> 
 
 
 def plot_tail_latency(rows: list[BenchmarkRow], output_dir: Path, title: str) -> None:
-    sizes, uniform_p95, qos_p95 = series_by_mode(rows, "p95_step_ms")
-    _, uniform_p99, qos_p99 = series_by_mode(rows, "p99_step_ms")
+    sizes = available_sizes(rows)
+    modes = available_modes(rows)
 
     fig, axes = plt.subplots(1, 2, figsize=(9.2, 3.8), sharey=True)
     x = np.arange(len(sizes))
-    width = 0.36
+    width = 0.72 / max(1, len(modes))
     labels = [f"{s}x{s}" for s in sizes]
 
-    axes[0].bar(x - width / 2, uniform_p95, width, label="Uniform", color="#4c78a8")
-    axes[0].bar(x + width / 2, qos_p95, width, label="QoS", color="#f58518")
+    for i, mode in enumerate(modes):
+        offset = (i - (len(modes) - 1) / 2) * width
+        axes[0].bar(x + offset, series_for_mode(rows, sizes, mode, "p95_step_ms"), width, label=mode_label(mode), color=mode_color(mode))
     axes[0].set_title("P95 step time")
     axes[0].set_xticks(x, labels, rotation=20)
     axes[0].set_ylabel("Step time (ms)")
     axes[0].grid(axis="y", alpha=0.25)
     axes[0].legend(frameon=False)
 
-    axes[1].bar(x - width / 2, uniform_p99, width, label="Uniform", color="#4c78a8")
-    axes[1].bar(x + width / 2, qos_p99, width, label="QoS", color="#f58518")
+    for i, mode in enumerate(modes):
+        offset = (i - (len(modes) - 1) / 2) * width
+        axes[1].bar(x + offset, series_for_mode(rows, sizes, mode, "p99_step_ms"), width, label=mode_label(mode), color=mode_color(mode))
     axes[1].set_title("P99 step time")
     axes[1].set_xticks(x, labels, rotation=20)
     axes[1].grid(axis="y", alpha=0.25)
@@ -282,31 +335,73 @@ def plot_tail_latency(rows: list[BenchmarkRow], output_dir: Path, title: str) ->
 def plot_quality_tradeoff(comparison: list[dict[str, float | int]], output_dir: Path, title: str) -> None:
     if not comparison:
         return
-    sizes = [int(row["width"]) for row in comparison]
-    reduction = [float(row["step_time_reduction_pct"]) for row in comparison]
-    quality_ratio = [float(row["high_constraint_rms_ratio"]) for row in comparison]
-
     fig, ax = plt.subplots(figsize=(6.4, 4.2))
-    ax.scatter(reduction, quality_ratio, s=82, color="#e45756")
-    for size, x, y in zip(sizes, reduction, quality_ratio):
-        if np.isfinite(x) and np.isfinite(y):
-            ax.text(x, y, f" {size}", va="center", fontsize=9)
+    for mode in sorted({str(row["mode"]) for row in comparison}):
+        mode_rows = [row for row in comparison if row["mode"] == mode]
+        reduction = [float(row["step_time_reduction_pct"]) for row in mode_rows]
+        quality_ratio = [float(row["high_constraint_rms_ratio"]) for row in mode_rows]
+        sizes = [int(row["width"]) for row in mode_rows]
+        ax.scatter(reduction, quality_ratio, s=82, color=mode_color(mode), marker=mode_marker(mode), label=mode_label(mode))
+        for size, x, y in zip(sizes, reduction, quality_ratio):
+            if np.isfinite(x) and np.isfinite(y):
+                ax.text(x, y, f" {size}", va="center", fontsize=9)
     ax.axhline(1.0, linestyle="--", linewidth=1.2, color="#777777")
     ax.set_xlabel("Step time reduction vs uniform (%)")
     ax.set_ylabel("High-priority RMS error ratio (QoS / Uniform)")
     ax.set_title(f"{title}: Quality-Speed Trade-off")
     ax.grid(alpha=0.25)
+    ax.legend(frameon=False)
     save_figure(fig, output_dir / "figure_quality_tradeoff")
 
 
-def series_by_mode(rows: list[BenchmarkRow], attr: str) -> tuple[list[int], list[float], list[float]]:
+def available_sizes(rows: list[BenchmarkRow]) -> list[int]:
+    return sorted({row.width for row in rows})
+
+
+def available_modes(rows: list[BenchmarkRow]) -> list[str]:
+    present = {row.mode for row in rows}
+    return [mode for mode in ("uniform", "qos", "adaptive") if mode in present]
+
+
+def series_for_mode(rows: list[BenchmarkRow], sizes: list[int], mode: str, attr: str) -> list[float]:
     by_size: dict[int, dict[str, BenchmarkRow]] = {}
     for row in rows:
         by_size.setdefault(row.width, {})[row.mode] = row
-    sizes = sorted(size for size, modes in by_size.items() if "uniform" in modes and "qos" in modes)
-    uniform = [float(getattr(by_size[size]["uniform"], attr)) for size in sizes]
-    qos = [float(getattr(by_size[size]["qos"], attr)) for size in sizes]
-    return sizes, uniform, qos
+    return [
+        float(getattr(by_size[size][mode], attr)) if mode in by_size.get(size, {}) else float("nan")
+        for size in sizes
+    ]
+
+
+def comparison_series(
+    comparison: list[dict[str, float | int]], sizes: list[int], mode: str, attr: str
+) -> list[float]:
+    by_size = {int(row["width"]): row for row in comparison if row["mode"] == mode}
+    return [float(by_size[size].get(attr, float("nan"))) if size in by_size else float("nan") for size in sizes]
+
+
+def mode_label(mode: str) -> str:
+    return {
+        "uniform": "Uniform XPBD",
+        "qos": "QoS XPBD",
+        "adaptive": "Adaptive QoS",
+    }.get(mode, mode)
+
+
+def mode_color(mode: str) -> str:
+    return {
+        "uniform": "#4c78a8",
+        "qos": "#f58518",
+        "adaptive": "#54a24b",
+    }.get(mode, "#777777")
+
+
+def mode_marker(mode: str) -> str:
+    return {
+        "uniform": "o",
+        "qos": "s",
+        "adaptive": "^",
+    }.get(mode, "o")
 
 
 def annotate_bars(ax) -> None:
