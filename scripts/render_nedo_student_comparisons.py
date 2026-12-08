@@ -66,8 +66,9 @@ def render_case(gt, pred, case, *, frames=112, output_dir=None):
     free = ~gt_data["pinned"]
     diff = pred_data["positions"][:, free] - gt_data["positions"][:, free]
     errors = np.sqrt(np.square(diff).sum(axis=-1).mean(axis=-1)) * 1000
-    activity = case["pred_projection"]["decision_frames"]
-    counts = {name: cumulative_frames(activity[name], len(time)) for name in ("student", "teacher", "held")}
+    if "timing" not in case:
+        activity = case["pred_projection"]["decision_frames"]
+        counts = {name: cumulative_frames(activity[name], len(time)) for name in ("student", "teacher", "held")}
     title, large, text, small = font(34, bold=True), font(24, bold=True), font(20), font(17)
     indices = np.unique(np.linspace(0, len(time) - 1, frames, dtype=int)).tolist()
     indices.extend([indices[-1]] * 22)
@@ -131,11 +132,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--checkpoint", type=Path, default=DEFAULT_OUTPUT / "contact_student.pt")
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT / "hard-tests")
+    parser.add_argument("--compact-benchmark", type=Path, help="Render the fixed tests from a compact bench test.json")
     parser.add_argument("--frames", type=int, default=112)
     parser.add_argument("--overwrite", action="store_true")
     args = parser.parse_args()
     if args.frames < 2:
         parser.error("at least two frames are required")
+    if args.compact_benchmark is not None:
+        render_compact_benchmark(args.compact_benchmark, frames=args.frames, overwrite=args.overwrite)
+        return
     digest = hashlib.sha256(args.checkpoint.read_bytes()).hexdigest()
     folder = args.output / "predictions" / digest[:12]
     comparison = read_json(folder / "comparison.json")
@@ -147,6 +152,26 @@ def main():
         path = pred / "gt_pred.mp4"
         if not path.is_file() or args.overwrite:
             render_case(args.output / "ground-truth" / case, pred, metrics, frames=args.frames)
+        videos.append(path)
+    join_videos(folder, videos)
+
+
+def render_compact_benchmark(summary_path, *, frames, overwrite):
+    summary = read_json(summary_path)
+    method = summary["selected_method"]
+    root = summary_path.parent
+    folder = root / "videos"
+    videos = []
+    for name, result in summary["cases"].items():
+        source = root / "test" / name
+        teacher, student = (result["methods"][label] for label in ("teacher10", method))
+        timing = (teacher["timing"]["p95_ms"], student["timing"]["p95_ms"])
+        case = {"spec": result["spec"], "timing": timing,
+                "prediction_title": f"PRED / Compact {student['iterations']} + DAT"}
+        destination = folder / name
+        path = destination / "gt_pred.mp4"
+        if overwrite or not path.is_file():
+            render_case(source / "teacher10", source / method, case, frames=frames, output_dir=destination)
         videos.append(path)
     join_videos(folder, videos)
 
