@@ -168,7 +168,7 @@ def gripper_targets(rest, grip, pinned, time, duration, final_gap):
     return targets, angle
 
 
-def make_fold_problem(args, grip_vertex=None):
+def make_fold_problem(args, grip_vertex=None, *, surface=None):
     if args.device == "cpu" and "nedo" not in sys.modules:
         configure_cpu()
     elif args.device == "cuda" and not torch.cuda.is_available():
@@ -188,12 +188,15 @@ def make_fold_problem(args, grip_vertex=None):
     weights = torch.load(WEIGHTS, map_location="cpu", weights_only=True)
     network = LearnedOptimizer(**weights["config"]["network"]).to(device).eval()
     network.load_state_dict(weights["network"])
-    rest, faces, grip = sheet(args.resolution, side=0.6)
-    base = rest[:, 0] <= 0
-    if grip_vertex is not None:
-        grip.zero_()
-        grip[grip_vertex] = True
-    pinned = base | grip
+    if surface is None:
+        rest, faces, grip = sheet(args.resolution, side=0.6)
+        if grip_vertex is not None:
+            grip.zero_()
+            grip[grip_vertex] = True
+        pinned = (rest[:, 0] <= 0) | grip
+    else:
+        rest, faces, pinned = surface
+        grip = pinned.clone()
     model_rest, model_faces, model_pins = rest.to(device), faces.to(device), pinned.to(device)
     config = SolverConfig(iterations=args.iterations, dat=True, cuda_graph=False, filter_rings=1,
                           initialization="inertial", query_radius=0.025, reuse_contacts=False)
