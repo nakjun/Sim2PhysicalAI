@@ -13,6 +13,8 @@ from run_nedo_fold import as_array, make_fold_problem
 
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "outputs" / "nedo-compact"
+GRASP_TOLERANCE_M = 0.00002
+PROJECTION_ROUNDOFF_M = 8 * np.finfo(np.float32).eps
 
 
 def load_optimizer(checkpoint, device="cuda"):
@@ -59,7 +61,8 @@ class CapturedUpdate:
 
 
 class IterativeCloth:
-    def __init__(self, rest, faces, targets, masks, *, initial_network=None, commit_frames=None):
+    def __init__(self, rest, faces, targets, masks, *, initial_network=None, commit_frames=None, active_grasps=None,
+                 settle_frames=None):
         from nedo.state import Control
 
         rest = torch.as_tensor(rest, dtype=torch.float32)
@@ -80,9 +83,16 @@ class IterativeCloth:
                               else np.asarray(commit_frames, dtype=bool))
         if self.commit_frames.shape != (len(targets),):
             raise ValueError("Commit frame mask must match the trajectory")
+        self.settle_frames = (np.zeros(len(targets), dtype=bool) if settle_frames is None
+                              else np.asarray(settle_frames, dtype=bool))
+        if self.settle_frames.shape != self.commit_frames.shape:
+            raise ValueError("Settle frame mask must match the trajectory")
         gpu_targets = torch.as_tensor(targets, dtype=torch.float32, device="cuda")
         empty = self.solver.model.rest.new_empty((0, 3))
         self.controls = []
+        self.grasps = {}
+        self.frame_contacts = None
+        self.recovery_radius = None
         fixed_by_mask = {}
         for frame, mask in enumerate(masks[1:], 1):
             key = mask.tobytes()
@@ -91,9 +101,71 @@ class IterativeCloth:
                 fixed_by_mask[key] = fixed, fixed.nonzero().flatten()
             fixed, indices = fixed_by_mask[key]
             self.controls.append((fixed, indices, Control(empty, empty, gpu_targets[frame, indices])))
+        if active_grasps is not None:
+            grasps = np.asarray(active_grasps, dtype=bool)
+            if grasps.shape != masks.shape or np.any(grasps & ~masks):
+                raise ValueError("Active grasps must be a subset of the boundary conditions")
+            for frame in np.flatnonzero(grasps[1:].any(axis=1)) + 1:
+                ids = torch.as_tensor(np.flatnonzero(grasps[frame]), device="cuda")
+                self.grasps[frame] = ids, gpu_targets[frame, ids]
+
+    def screen_commit(self, start, proposed, snapshot, adaptive):
+        """Keep clear moves verbatim and use a CCD-checked prefix if native DAT is insufficient."""
+        from nedo_contact_student import ipc
+
+        contacts = self.frame_contacts
+        projected = None
+        if adaptive:
+            projection = self.dat.project(snapshot, proposed, start)
+            change = (projection.positions - proposed).abs().amax()
+            needs_review = (projection.needs_refresh[0] != 0) | (change > PROJECTION_ROUNDOFF_M)
+            if not bool(needs_review):
+                self.recovery["native_clear_frames"] += 1
+                return proposed, None
+            projected = projection.positions
+        self.recovery["screened_frames"] += 1
+        a, b = (np.asfortranarray(as_array(x), dtype=np.float64) for x in (start, proposed))
+        if contacts.is_safe(a, b):
+            return proposed, None
+        if projected is None:
+            projected = self.dat.project(snapshot, proposed, start).positions
+        if contacts.is_safe(a, as_array(projected)):
+            return projected, "dat"
+        fraction = ipc.compute_collision_free_stepsize(contacts.mesh, a, b, 0.0, contacts.broad_phase, contacts.ccd)
+        # Leave slack for the float32 positions actually committed by the solver.
+        for _ in range(3):
+            fraction *= .5
+            if not fraction > 0:
+                break
+            prefix = torch.lerp(start, proposed, fraction)
+            if contacts.is_safe(a, as_array(prefix)):
+                return prefix, "prefix"
+        return start, "held"
+
+    def transport_contact(self, start, current, pinned, ids, targets, max_move):
+        """Carry nearby free cloth with the blocked attachment, subject to both swept checks."""
+        a, x, pins, target = (as_array(value) for value in (start, current, ids, targets))
+        delta = target - x[pins]
+        length = np.linalg.norm(delta, axis=-1)
+        missed = length > GRASP_TOLERANCE_M
+        pins, delta, length = pins[missed], delta[missed], length[missed]
+        delta *= np.minimum(1, max_move / length)[:, None]
+        distances = np.linalg.norm(x[:, None, :] - x[None, pins, :], axis=-1)
+        contacts = self.frame_contacts
+        for radius in self.recovery_radius:
+            w = np.clip(2 - 2 * distances / radius, 0, 1)
+            w = w * w * (3 - 2 * w)
+            move = (w @ delta) / np.maximum(1, w.sum(axis=1, keepdims=True))
+            proposal = x.copy()
+            proposal[~pinned] += move[~pinned]
+            proposal[pins] += delta
+            if contacts.is_safe(x, proposal) and contacts.is_safe(a, proposal):
+                return torch.as_tensor(proposal, device=current.device)
+        return None
 
     @torch.no_grad()
-    def run(self, network, iterations, *, dat=True, trace=False, capture=None, capture_update=False, guard_commit=False):
+    def run(self, network, iterations, *, dat=True, trace=False, capture=None, capture_update=False,
+            guard_commit=False, screened_commit=False, grip_retries=0, local_recovery=False, adaptive_screen=False):
         from nedo.state import History, State
 
         if iterations < 1:
@@ -113,6 +185,38 @@ class IterativeCloth:
         solver.trace.clear()
         if guard_commit and not dat:
             raise ValueError("A guarded frame commit requires NeDO DAT")
+        if screened_commit and not guard_commit:
+            raise ValueError("Screened commits require a commit schedule")
+        if adaptive_screen and not screened_commit:
+            raise ValueError("Adaptive screening requires screened commits")
+        if grip_retries < 0:
+            raise ValueError("Grasp retries must be nonnegative")
+        if (grip_retries or local_recovery) and not dat:
+            raise ValueError("Attachment recovery requires NeDO DAT")
+        local_active = local_recovery and (bool(self.grasps) or self.settle_frames.any())
+        if ((screened_commit and self.commit_frames.any()) or local_active) and self.frame_contacts is None:
+            from nedo_contact_student import ClothContacts, ipc
+
+            self.frame_contacts = ClothContacts(self.rest, self.edges, self.faces, self.masks[0])
+            self.frame_contacts.broad_phase = ipc.LBVH()
+        if local_active and self.recovery_radius is None:
+            edge_scale = np.median(np.linalg.norm(self.rest[self.edges[:, 0]] - self.rest[self.edges[:, 1]], axis=1))
+            self.recovery_radius = edge_scale * np.array([1.5, 2.5, 4.0])
+        self.recovery = {"screened_frames": 0, "native_clear_frames": 0,
+                         "dat_frames": [], "prefix_frames": [], "held_frames": [],
+                         "grasp_retry_iterations": 0, "grasp_retry_frames": [], "transport_frames": [],
+                         "transport_misses": []}
+
+        def accept_recovery(state, committed, trace_start, frame, iteration):
+            proposed, old = state.candidate, state.history
+            correction = (committed - proposed)[None]
+            reset = correction.abs().amax(dim=-1, keepdim=True) > exp(solver.max_log_scale)
+            state.history = History(old.last_gradient.masked_fill(reset, 0),
+                                    (old.last_update + correction).masked_fill(reset, 0), old.log_scale)
+            state.candidate = committed
+            if trace:
+                a, b, c = (as_array(x) for x in (trace_start, proposed, committed))
+                solver.trace.append((frame, iteration, a, b, b, c))
         start_snapshot = None
         guarded_step = False
 
@@ -153,22 +257,45 @@ class IterativeCloth:
                 else:
                     result = solver.iterate(state, control, compute_energy=False)
                 solver.accept(state, result)
+            used = iterations
+            grasp = self.grasps.get(frame) if grip_retries or local_active else None
+            if grip_retries and grasp is not None:
+                grip_ids, target = grasp
+                for k in range(iterations, iterations + grip_retries):
+                    error = state.candidate[grip_ids] - target
+                    if not bool((error.square().sum(dim=-1) > GRASP_TOLERANCE_M ** 2).any()):
+                        break
+                    solver.iteration_index = k
+                    solver.accept(state, solver.iterate(state, control, compute_energy=False))
+                    used += 1
+                if used > iterations:
+                    self.recovery["grasp_retry_frames"].append(frame)
+                    self.recovery["grasp_retry_iterations"] += used - iterations
             if guarded_step:
                 proposed = state.candidate
                 if start_snapshot is None:
                     raise RuntimeError("The initial NeDO contact snapshot was not recorded")
-                committed = self.dat.project(start_snapshot, proposed, state.positions).positions
-                old = state.history
-                correction = (committed - proposed)[None]
-                # A frame-level truncation can move farther than one optimizer update.
-                # Clear those vertices' stale local history before continuing the recurrence.
-                reset = correction.abs().amax(dim=-1, keepdim=True) > exp(solver.max_log_scale)
-                state.history = History(old.last_gradient.masked_fill(reset, 0),
-                                        (old.last_update + correction).masked_fill(reset, 0), old.log_scale)
-                state.candidate = committed
-                if trace:
-                    a, b, c = (as_array(x) for x in (state.positions, proposed, committed))
-                    solver.trace.append((frame, iterations, a, b, b, c))
+                if screened_commit:
+                    committed, route = self.screen_commit(state.positions, proposed, start_snapshot, adaptive_screen)
+                else:
+                    committed = self.dat.project(start_snapshot, proposed, state.positions).positions
+                    route = "dat"
+                if route is not None:
+                    self.recovery[f"{route}_frames"].append(frame)
+                    accept_recovery(state, committed, state.positions, frame, used)
+                    used += 1
+            if local_active and (grasp is not None or self.settle_frames[frame]):
+                ids, target = grasp if grasp is not None else (indices, control.pin_targets)
+                error = state.candidate[ids] - target
+                if bool((error.square().sum(dim=-1) > GRASP_TOLERANCE_M ** 2).any()):
+                    max_move = exp(solver.max_log_scale) * (2 if grasp is not None else 1)
+                    corrected = self.transport_contact(state.positions, state.candidate, self.masks[frame],
+                                                       ids, target, max_move)
+                    if corrected is None:
+                        self.recovery["transport_misses"].append(frame)
+                    else:
+                        self.recovery["transport_frames"].append(frame)
+                        accept_recovery(state, corrected, state.candidate, frame, used)
             solver.finish(state)
             if capture is None and not trace:
                 torch.cuda.synchronize()

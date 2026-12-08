@@ -116,8 +116,11 @@ def render_compact_public(summary_path, baseline_path, dataset):
     entries = {row["name"]: row for row in read_json(dataset)["episodes"]}
     selected = result["selected_method"]
     previous = baseline["selected_method"]
-    labels = (("gt", "GT / NeDO 10 + DAT"), ("before", "Compact / Before contact training"),
-              ("after", "Compact / After contact training"))
+    if result.get("screened_commit") or result.get("local_recovery"):
+        titles = "Compact / Baseline", "Compact / Contact recovery"
+    else:
+        titles = "Compact / Before contact training", "Compact / After contact training"
+    labels = (("gt", "GT / NeDO 10 + DAT"), ("before", titles[0]), ("after", titles[1]))
     for name, case in result["cases"].items():
         with np.load(ROOT / entries[name]["path"]) as episode:
             data = {key: episode[key] for key in ("time_s", "faces", "rest", "phase", "phase_names")}

@@ -2,6 +2,8 @@
 
 import argparse
 from concurrent.futures import ProcessPoolExecutor
+from errno import ENOMEM
+from functools import partial
 import json
 from pathlib import Path
 
@@ -13,7 +15,7 @@ from benchmark_nedo_acceleration import experiment, projection_probe
 from build_public_double_folds import OUTPUT as PUBLIC, layer_check
 from check_nedo_fold import check, ipc
 from evaluate_nedo_endtoend import archive
-from nedo_compact import IterativeCloth, OUTPUT, load_optimizer
+from nedo_compact import GRASP_TOLERANCE_M, IterativeCloth, OUTPUT, load_optimizer
 from run_nedo_hard_tests import SUITE
 from run_nedo_robot_four_layer import write_json
 from train_nedo_endtoend import Episode, ROOT
@@ -24,10 +26,10 @@ CONTACT_VALIDATION = "codim-sheet-cross"
 HOLDOUT = ("diagonal_slide", "delayed_twist", "reopen_refold")
 PUBLIC_TEST = ("diffcloth-flag-cross", "diffcloth-flag-offset")
 SAFETY = ("pose_intersections_frames", "unsafe_accepted_iteration_traces", "unsafe_committed_frame_segments")
-GRIP_TOLERANCE_MM = .02
+GRIP_TOLERANCE_MM = GRASP_TOLERANCE_M * 1000
 
 
-def make_case(name, entries, handoff_only=False):
+def make_case(name, entries, handoff_only=False, retry_grasps=False, adaptive_screen=False):
     if name in SUITE:
         original = experiment(name)
         rest, faces = original.rest.numpy(), original.faces.numpy()
@@ -35,11 +37,12 @@ def make_case(name, entries, handoff_only=False):
         pin_targets = original.pin_targets.cpu().numpy()
         targets = np.broadcast_to(rest, (len(pin_targets), *rest.shape)).copy()
         targets[:, pinned] = pin_targets
-        commits = np.zeros(len(targets), dtype=bool) if handoff_only else None
-        sim = IterativeCloth(rest, faces, targets, pinned, commit_frames=commits)
+        commits = np.zeros(len(targets), dtype=bool) if handoff_only or adaptive_screen else None
         geometry = {"time_s": np.arange(len(targets)) * original.dt, "grip": original.grip.numpy(),
                     "active_grasp": np.broadcast_to(original.grip.numpy(), targets.shape[:2]),
                     "base": rest[:, 0] <= 0, "spec": SUITE[name]}
+        sim = IterativeCloth(rest, faces, targets, pinned, commit_frames=commits,
+                            active_grasps=geometry["active_grasp"] if retry_grasps else None)
         return sim, geometry
     entry = entries[name]
     episode = Episode(entry, "cpu")
@@ -47,10 +50,12 @@ def make_case(name, entries, handoff_only=False):
     public = "phase" in raw and "grip_ids" in raw
     targets = committed_guides(raw) if public else episode.targets.numpy()
     commits = None
-    if handoff_only:
+    if adaptive_screen:
+        commits = np.full(len(targets), public, dtype=bool)
+    elif handoff_only:
         commits = (raw["phase_names"][raw["phase"]] == "handoff" if public
                    else np.zeros(len(targets), dtype=bool))
-    sim = IterativeCloth(raw["rest"], raw["faces"], targets, episode.mask.numpy(), commit_frames=commits)
+    masks = episode.mask.numpy()
     geometry = {"time_s": raw["time_s"], "spec": {"title": name, "vertices": len(raw["rest"])},
                 "grip": raw.get("grip", np.zeros(len(raw["rest"]), dtype=bool)),
                 "base": raw["rest"][:, 0] <= 0}
@@ -60,13 +65,17 @@ def make_case(name, entries, handoff_only=False):
         geometry["phase_names"] = raw["phase_names"]
         geometry["active_grasp"] = grasp_mask(raw)
     elif geometry["grip"].any():
-        geometry["active_grasp"] = geometry["grip"] & sim.masks
+        geometry["active_grasp"] = geometry["grip"] & np.broadcast_to(masks, targets.shape[:2])
+    settle = (geometry["phase_names"][geometry["phase"]] == "settle" if public else None)
+    sim = IterativeCloth(raw["rest"], raw["faces"], targets, masks, commit_frames=commits,
+                         active_grasps=geometry.get("active_grasp") if retry_grasps else None, settle_frames=settle)
     return sim, geometry
 
 
-def timing(sim, methods, repeats, capture, guard=False):
+def timing(sim, methods, repeats, capture, recovery):
     for network, count, dat in methods.values():
-        sim.run(network, count, dat=dat, capture_update=capture, guard_commit=guard and network is not None and dat)
+        options = recovery if network is not None and dat else {}
+        sim.run(network, count, dat=dat, capture_update=capture, **options)
     measures = {label: [] for label in methods}
     labels = list(methods)
     for repeat in range(repeats):
@@ -76,8 +85,8 @@ def timing(sim, methods, repeats, capture, guard=False):
             order.reverse()
         for label in order:
             network, count, dat = methods[label]
-            times, _ = sim.run(network, count, dat=dat, capture_update=capture,
-                               guard_commit=guard and network is not None and dat)
+            options = recovery if network is not None and dat else {}
+            times, _ = sim.run(network, count, dat=dat, capture_update=capture, **options)
             measures[label].append({"p50_ms": float(np.median(times)), "p95_ms": float(np.quantile(times, .95)),
                                     "total_ms": float(times.sum())})
     return {label: {key: float(np.median([item[key] for item in runs])) for key in runs[0]} | {"runs": runs}
@@ -96,10 +105,13 @@ def write_trace(sim, geometry, destination, snapshots):
              raw_proposal=np.stack(raw), proposed=np.stack(proposed), accepted=np.stack(accepted))
 
 
-def audit(folder):
+def audit(folder, *, reuse=False):
     ipc.set_logger_level(ipc.LoggerLevel.error)
-    check(folder, label_candidates=False)
-    item = json.loads((folder / "fold_ccd_summary.json").read_text(encoding="utf-8"))
+    report = folder / "fold_ccd_summary.json"
+    inputs = (folder / "fold_trajectory.npz", folder / "fold_dat_trace.npz")
+    if not reuse or not report.is_file() or report.stat().st_mtime_ns < max(x.stat().st_mtime_ns for x in inputs):
+        check(folder, label_candidates=False)
+    item = json.loads(report.read_text(encoding="utf-8"))
     return {key: len(item[key]) for key in SAFETY} | {
         "unsafe_frame_indices": item["unsafe_committed_frame_segments"],
         "unsafe_raw": len(item["unsafe_raw_proposal_traces"]),
@@ -108,44 +120,53 @@ def audit(folder):
     }
 
 
-def record_case(name, entries, methods, destination, repeats, capture, guard=False, handoff_only=False):
-    sim, geometry = make_case(name, entries, handoff_only)
+def rollout_quality(sim, geometry, poses, reference):
+    delta = np.linalg.norm(poses - reference, axis=-1)
+    free_rmse = np.array([np.square(row[~mask]).mean()**.5 for row, mask in zip(delta, sim.masks)]) * 1000
+    pin_error = np.linalg.norm(poses[-1, sim.masks[-1]] - sim.targets[-1, sim.masks[-1]], axis=-1)
+    metrics = {"shape_rmse_p95_mm": float(np.quantile(free_rmse, .95)),
+               "shape_rmse_final_mm": float(free_rmse[-1]), "final_pin_error_mm": float(pin_error.max(initial=0) * 1000)}
+    if "active_grasp" in geometry:
+        grasp = geometry["active_grasp"]
+        active_errors = np.linalg.norm(poses - sim.targets, axis=2) * 1000
+        errors = active_errors[grasp]
+        metrics["active_grip_error_peak_mm"] = float(errors.max(initial=0))
+        metrics["active_grip_error_p95_mm"] = float(np.quantile(errors, .95)) if len(errors) else 0.0
+        misses = np.flatnonzero(np.any((active_errors > GRIP_TOLERANCE_MM) & grasp, axis=1))
+        metrics["active_grip_frames_over_tolerance"] = misses.tolist()
+    if "guide_reference" in geometry:
+        metrics["final_stack"] = layer_check(sim.rest, sim.faces, geometry["guide_reference"][-1], poses[-1], True)
+    return metrics
+
+
+def record_case(name, entries, methods, destination, repeats, capture, recovery, handoff_only=False):
+    use_grasps = recovery["grip_retries"] > 0 or recovery["local_recovery"]
+    sim, geometry = make_case(name, entries, handoff_only, retry_grasps=use_grasps,
+                              adaptive_screen=recovery["adaptive_screen"])
     destination.mkdir(parents=True, exist_ok=True)
-    timers = timing(sim, methods, repeats, capture, guard)
+    timers = timing(sim, methods, repeats, capture, recovery)
     write_json(destination / "timing.json", timers)
     print(name, "timed p95 ms", {label: round(row["p95_ms"], 3) for label, row in timers.items()}, flush=True)
     results = {}
     reference = None
     path_by_label = {label: destination / label for label in methods}
     for label, (network, count, dat) in methods.items():
-        guarded = guard and network is not None and dat
-        _, trace = sim.run(network, count, dat=dat, trace=True, capture_update=capture, guard_commit=guarded)
+        options = recovery if network is not None and dat else {}
+        guarded = options.get("guard_commit", False)
+        _, trace = sim.run(network, count, dat=dat, trace=True, capture_update=capture, **options)
         poses = trace[0]
         if not np.isfinite(poses).all():
             raise RuntimeError(f"{name} / {label} produced nonfinite poses")
         if label == "teacher10":
             reference = poses
         write_trace(sim, geometry, path_by_label[label], trace)
-        delta = np.linalg.norm(poses - reference, axis=-1)
-        free_rmse = np.array([np.square(row[~mask]).mean()**.5 for row, mask in zip(delta, sim.masks)]) * 1000
-        pin_error = np.linalg.norm(poses[-1, sim.masks[-1]] - sim.targets[-1, sim.masks[-1]], axis=-1)
         metrics = {"iterations": count, "dat": dat, "guarded_commit": guarded, "timing": timers[label],
+                   "recovery": sim.recovery,
                    "guarded_frames": int(sim.commit_frames[1:].sum()) if guarded else 0,
-                   "p95_ratio": timers[label]["p95_ms"] / timers["teacher10"]["p95_ms"],
-                   "shape_rmse_p95_mm": float(np.quantile(free_rmse, .95)),
-                   "shape_rmse_final_mm": float(free_rmse[-1]), "final_pin_error_mm": float(pin_error.max(initial=0) * 1000)}
-        if "active_grasp" in geometry:
-            grasp = geometry["active_grasp"]
-            active_errors = np.linalg.norm(poses - sim.targets, axis=2) * 1000
-            errors = active_errors[grasp]
-            metrics["active_grip_error_peak_mm"] = float(errors.max(initial=0))
-            metrics["active_grip_error_p95_mm"] = float(np.quantile(errors, .95)) if len(errors) else 0.0
-            misses = np.flatnonzero(np.any((active_errors > GRIP_TOLERANCE_MM) & grasp, axis=1))
-            metrics["active_grip_frames_over_tolerance"] = misses.tolist()
-        if "guide_reference" in geometry:
-            metrics["final_stack"] = layer_check(sim.rest, sim.faces, geometry["guide_reference"][-1], poses[-1], True)
-        results[label] = metrics
+                   "p95_ratio": timers[label]["p95_ms"] / timers["teacher10"]["p95_ms"]}
+        results[label] = metrics | rollout_quality(sim, geometry, poses, reference)
         del trace, poses
+    write_json(destination / "rollout_metrics.json", results)
     return geometry, path_by_label, results
 
 
@@ -173,6 +194,7 @@ def grade_case(name, geometry, paths, results, audits):
         item["passes"] = bool(teacher_ok and safe and pin_ok and layers_ok and proposal_ok and item["p95_ratio"] <= .80)
         print(name, label, "p95", round(item["timing"]["p95_ms"], 3), "ratio", round(item["p95_ratio"], 3),
               "pose/iteration/sweep", *(item["ccd"][key] for key in SAFETY), "pin mm", item["final_pin_error_mm"],
+              "peak grasp mm", item.get("active_grip_error_peak_mm"),
               "shape p95 mm", round(item["shape_rmse_p95_mm"], 2), "passes", item["passes"], flush=True)
     output = {"spec": geometry["spec"], "teacher_valid": teacher_ok, "common_proposal_replay": equality, "methods": results}
     write_json(paths["teacher10"].parent / "evaluation.json", output)
@@ -191,6 +213,10 @@ def main():
     parser.add_argument("--eager-update", action="store_true")
     parser.add_argument("--guard-commit", action="store_true", help="Audit the candidate's full frame move with native DAT")
     parser.add_argument("--handoff-only", action="store_true", help="Use the frame commit guard during fixture handoffs")
+    parser.add_argument("--screened-commit", action="store_true", help="Use CCD to check before truncating a frame move")
+    parser.add_argument("--adaptive-screen", action="store_true", help="Screen DAT-flagged moves across dynamic folds")
+    parser.add_argument("--grip-retries", type=int, default=0, help="Extra native iterations if the real grip misses its command")
+    parser.add_argument("--local-recovery", action="store_true", help="CCD-checked recovery of blocked attachments")
     parser.add_argument("--reuse-static-validation", type=Path,
                         help="Reuse identical unguarded validation runs for cases without handoffs")
     parser.add_argument("--without-dat-ablation", action="store_true")
@@ -201,8 +227,14 @@ def main():
         parser.error("Iteration, repeat, and worker counts must be positive")
     if args.handoff_only and not args.guard_commit:
         parser.error("--handoff-only requires --guard-commit")
-    if args.reuse_static_validation and (args.phase != "validation" or not args.handoff_only):
-        parser.error("Static validation reuse requires validation with --handoff-only")
+    if args.screened_commit and not (args.guard_commit and (args.handoff_only or args.adaptive_screen)):
+        parser.error("Screened commits require a handoff or adaptive schedule")
+    if args.adaptive_screen and (not args.screened_commit or args.handoff_only):
+        parser.error("Adaptive screening is an alternative to handoff-only screening")
+    if args.grip_retries < 0:
+        parser.error("Grasp retries must be nonnegative")
+    if args.reuse_static_validation and (args.phase != "validation" or not (args.handoff_only or args.adaptive_screen)):
+        parser.error("Static validation reuse requires a dynamic-fold commit schedule")
     if (args.extra_fold_validation or args.alternate_checkpoint is not None) and args.phase != "validation":
         parser.error("Additional validation cases and candidates are reserved for validation")
     ipc.set_logger_level(ipc.LoggerLevel.error)
@@ -225,8 +257,12 @@ def main():
         if Path(select.get("selected_checkpoint", select["checkpoint"])).resolve() != args.checkpoint.resolve():
             raise ValueError("Use the same checkpoint for validation and held-out assessment")
         if (select.get("guarded_commit", False) != args.guard_commit
-                or select.get("handoff_only", False) != args.handoff_only):
-            raise ValueError("Keep the validation commit method for held-out assessment")
+                or select.get("handoff_only", False) != args.handoff_only
+                or select.get("screened_commit", False) != args.screened_commit
+                or select.get("adaptive_screen", False) != args.adaptive_screen
+                or select.get("grip_retries", 0) != args.grip_retries
+                or select.get("local_recovery", False) != args.local_recovery):
+            raise ValueError("Keep the validation contact policy for held-out assessment")
         winner = select["selected_method"]
         count = select["cases"][VALIDATION[0]]["methods"][winner]["iterations"]
         methods[winner] = (model, count, True)
@@ -237,11 +273,21 @@ def main():
     args.output.mkdir(parents=True, exist_ok=True)
     summary = {"checkpoint": str(args.checkpoint), "neural_cuda_graph": not args.eager_update,
                "guarded_commit": args.guard_commit, "handoff_only": args.handoff_only,
+               "screened_commit": args.screened_commit, "grip_retries": args.grip_retries,
+               "adaptive_screen": args.adaptive_screen,
+               "local_recovery": args.local_recovery,
                "parameters": sum(p.numel() for p in model.parameters()), "cases": {}}
+    recovery = {"guard_commit": args.guard_commit, "screened_commit": args.screened_commit,
+                "grip_retries": args.grip_retries, "local_recovery": args.local_recovery,
+                "adaptive_screen": args.adaptive_screen}
     reused = {}
     if args.reuse_static_validation:
         prior = json.loads(args.reuse_static_validation.read_text(encoding="utf-8"))
-        if (Path(prior["checkpoint"]).resolve() != args.checkpoint.resolve() or prior.get("guarded_commit", False)
+        prior_static_guard = (prior.get("guarded_commit", False)
+                              and not (prior.get("handoff_only", False) or prior.get("adaptive_screen", False)))
+        if (Path(prior["checkpoint"]).resolve() != args.checkpoint.resolve() or prior_static_guard
+                or prior.get("grip_retries", 0) != args.grip_retries
+                or prior.get("local_recovery", False) != args.local_recovery
                 or prior["neural_cuda_graph"] != summary["neural_cuda_graph"]):
             raise ValueError("Validation reuse requires the same checkpoint and matching runtime")
         reused = prior["cases"]
@@ -254,7 +300,7 @@ def main():
             print(case, "identical static validation reused", flush=True)
             continue
         pending[case] = record_case(case, entries, use, args.output / args.phase / case, args.repeats,
-                                    not args.eager_update, args.guard_commit, args.handoff_only)
+                                    not args.eager_update, recovery, args.handoff_only)
     # Start offline CCD after all timing runs so CPU audit work cannot skew latency.
     def grade(audit_results):
         for case, (geometry, paths, results) in pending.items():
@@ -268,8 +314,14 @@ def main():
     else:
         from multiprocessing import get_context
 
-        with ProcessPoolExecutor(max_workers=args.workers, mp_context=get_context("spawn")) as pool:
-            grade(pool.map(audit, folders))
+        try:
+            with ProcessPoolExecutor(max_workers=args.workers, mp_context=get_context("spawn")) as pool:
+                grade(pool.map(audit, folders))
+        except (MemoryError, OSError) as error:
+            if isinstance(error, OSError) and error.errno != ENOMEM:
+                raise
+            print("Parallel CCD exhausted memory; continuing serially from the saved traces", flush=True)
+            grade(map(partial(audit, reuse=True), folders))
     if args.phase == "validation":
         def score(label):
             rows = [v["methods"][label] for v in summary["cases"].values()]
