@@ -1,0 +1,417 @@
+{
+  "gpu": "NVIDIA GeForce RTX 3070 Laptop GPU",
+  "vertices": 1359,
+  "physics_steps": 1800,
+  "repeats": 3,
+  "reference": "VTO T-shirt quarter fold",
+  "robot_motion_sha256": "3eea9c92a35f759e8c7d326192d34e388c7fde14a6c4161119552cd88dfbecd2",
+  "checkpoint_sha256": "c1ce96cc13a585cb73529f469d2ebc2fbdd0a163a73ce73853eb945624bc6220",
+  "robot_tracking_peak_mm": [
+    2.1200378386835292,
+    1.5957382199552754
+  ],
+  "methods": {
+    "teacher10": {
+      "iterations": 10,
+      "timing": {
+        "p50_ms": 12.2005359999946,
+        "p95_ms": 20.85848050000436,
+        "total_ms": 23858.59187799983,
+        "runs": [
+          {
+            "p50_ms": 12.116632999990884,
+            "p95_ms": 20.85848050000436,
+            "total_ms": 23858.59187799983
+          },
+          {
+            "p50_ms": 12.384069499972838,
+            "p95_ms": 23.111431449990498,
+            "total_ms": 24747.019070998875
+          },
+          {
+            "p50_ms": 12.2005359999946,
+            "p95_ms": 20.795146400018886,
+            "total_ms": 23610.976388998948
+          }
+        ],
+        "first_fold_wall_s": 7.911944507000335,
+        "second_fold_wall_s": 20.48303392199995
+      },
+      "free_shape_p95_rmse_mm": 0.0,
+      "peak_grasp_command_error_mm": 0.0004609926910751271,
+      "cloth_to_tcp_peak_mm": [
+        0.017906000481316353,
+        0.16404046607992476
+      ],
+      "table_clearance": {
+        "minimum_vertex_clearance_mm": 4.539612904191026,
+        "frames_with_vertex_below_support_top": 0
+      },
+      "first_stack": {
+        "reference_overlap_rays": 72,
+        "matched_rays": 70,
+        "match_ratio": 0.9722222222222222,
+        "reference_layer_histogram": {
+          "4": 70,
+          "6": 2
+        },
+        "probes_with_expected_layers": 70,
+        "probe_count": 72
+      },
+      "final_stack": {
+        "reference_overlap_rays": 24,
+        "matched_rays": 23,
+        "match_ratio": 0.9583333333333334,
+        "reference_layer_histogram": {
+          "8": 24
+        },
+        "probes_with_expected_layers": 23,
+        "probe_count": 24
+      },
+      "ccd": {
+        "poses_checked": 1801,
+        "segments_checked": 1800,
+        "ccd_max_iterations": 10000,
+        "pose_intersections_frames": [],
+        "unsafe_committed_frame_segments": [
+          651
+        ]
+      },
+      "iteration_ccd": {
+        "accepted_paths_checked": 19800,
+        "unsafe_accepted_paths": [],
+        "dat_truncations_over_0_01_mm": 12929
+      }
+    },
+    "compact5": {
+      "iterations": 5,
+      "timing": {
+        "p50_ms": 7.322522999999137,
+        "p95_ms": 13.06992050000275,
+        "total_ms": 14332.06629700055,
+        "runs": [
+          {
+            "p50_ms": 7.112784000000261,
+            "p95_ms": 13.41472299997832,
+            "total_ms": 14203.549343999952
+          },
+          {
+            "p50_ms": 7.433789000003799,
+            "p95_ms": 13.06992050000275,
+            "total_ms": 14692.392344999973
+          },
+          {
+            "p50_ms": 7.322522999999137,
+            "p95_ms": 12.888442900009515,
+            "total_ms": 14332.06629700055
+          }
+        ],
+        "first_fold_wall_s": 4.521704483999825,
+        "second_fold_wall_s": 12.166931744000735
+      },
+      "free_shape_p95_rmse_mm": 11.131788939788608,
+      "peak_grasp_command_error_mm": 0.0004609926910751271,
+      "cloth_to_tcp_peak_mm": [
+        0.017906000481316353,
+        0.16404046607992476
+      ],
+      "table_clearance": {
+        "minimum_vertex_clearance_mm": -10.092841237783423,
+        "frames_with_vertex_below_support_top": 147
+      },
+      "first_stack": {
+        "reference_overlap_rays": 72,
+        "matched_rays": 69,
+        "match_ratio": 0.9583333333333334,
+        "reference_layer_histogram": {
+          "4": 70,
+          "6": 2
+        },
+        "probes_with_expected_layers": 69,
+        "probe_count": 72
+      },
+      "final_stack": {
+        "reference_overlap_rays": 24,
+        "matched_rays": 20,
+        "match_ratio": 0.8333333333333334,
+        "reference_layer_histogram": {
+          "8": 24
+        },
+        "probes_with_expected_layers": 20,
+        "probe_count": 24
+      },
+      "ccd": {
+        "poses_checked": 1801,
+        "segments_checked": 1800,
+        "ccd_max_iterations": 10000,
+        "pose_intersections_frames": [],
+        "unsafe_committed_frame_segments": []
+      },
+      "iteration_ccd": {
+        "accepted_paths_checked": 10800,
+        "unsafe_accepted_paths": [],
+        "dat_truncations_over_0_01_mm": 7225
+      }
+    }
+  },
+  "garment": {
+    "source": "https://github.com/isantesteban/vto-dataset/blob/2386902f7686599f01c31dbdd8377a8cfe4e04ca/tshirt/tshirt.obj",
+    "sha256": "087cfe76d1b001b29de2b8c68b157615e1cecc80a9861b11db28a65263511288",
+    "original_vertices": 4424,
+    "vertices": 1359,
+    "triangles": 2656,
+    "surface_depth_mm": 22.0,
+    "guide_nodes": 123,
+    "grip_ids": [
+      [
+        591,
+        854
+      ],
+      [
+        512,
+        368,
+        829,
+        468
+      ]
+    ],
+    "sampled_reference_intersection_frames": [
+      225,
+      240,
+      255,
+      270,
+      285,
+      345,
+      360,
+      375,
+      390,
+      405,
+      420,
+      435,
+      450,
+      465,
+      480,
+      495,
+      510,
+      525,
+      540,
+      555,
+      570,
+      585,
+      600,
+      615,
+      630,
+      645,
+      660,
+      675,
+      690,
+      705,
+      720,
+      735,
+      750,
+      765,
+      780,
+      795,
+      810,
+      825,
+      840,
+      855,
+      870,
+      885,
+      900,
+      915,
+      930,
+      945,
+      960,
+      975,
+      990,
+      1005,
+      1020,
+      1035,
+      1050,
+      1065,
+      1080,
+      1095,
+      1110,
+      1125,
+      1140,
+      1155,
+      1170,
+      1185,
+      1200,
+      1215,
+      1230,
+      1245,
+      1260,
+      1275,
+      1290,
+      1305,
+      1320,
+      1335,
+      1350,
+      1365,
+      1380,
+      1395,
+      1410,
+      1425,
+      1440,
+      1455,
+      1470,
+      1485,
+      1500,
+      1515,
+      1530,
+      1545,
+      1560,
+      1575,
+      1590,
+      1605,
+      1620,
+      1635,
+      1650,
+      1665,
+      1680,
+      1695,
+      1710,
+      1725,
+      1740,
+      1755,
+      1770,
+      1785,
+      1800
+    ],
+    "target_stack": {
+      "reference_overlap_rays": 24,
+      "matched_rays": 24,
+      "match_ratio": 1.0,
+      "reference_layer_histogram": {
+        "8": 24
+      }
+    },
+    "guide_spacing_m": 0.055
+  },
+  "robot_contacts": {
+    "arm_arm_substeps": 0,
+    "arm_table_substeps": 0,
+    "self_contact_substeps": 0
+  },
+  "progress_when_compact_finishes": {
+    "shared_solver_s": 14.332066297000527,
+    "teacher10_simulated_s": 3.5733333333333333,
+    "compact5_simulated_s": 6.0
+  },
+  "jitter": {
+    "sample_hz": 300.0,
+    "windows_s": {
+      "startup": [
+        0.0,
+        0.3333333333333333
+      ],
+      "manipulation": [
+        0.3333333333333333,
+        5.42
+      ],
+      "settling": [
+        5.47,
+        5.98
+      ]
+    },
+    "pin_margin_s": 0.05,
+    "methods": {
+      "teacher10": {
+        "by_cutoff_hz": {
+          "15": {
+            "startup": {
+              "rms_mm": 0.24570555680947173,
+              "p95_mm": 0.44568284683627324
+            },
+            "manipulation": {
+              "rms_mm": 0.09445729162984455,
+              "p95_mm": 0.15268315960268694
+            },
+            "settling": {
+              "rms_mm": 0.09664233380960416,
+              "p95_mm": 0.12492790954184073
+            }
+          },
+          "20": {
+            "startup": {
+              "rms_mm": 0.16963206729413283,
+              "p95_mm": 0.31939330502544105
+            },
+            "manipulation": {
+              "rms_mm": 0.06742756886055626,
+              "p95_mm": 0.1147155382028406
+            },
+            "settling": {
+              "rms_mm": 0.06645197759093119,
+              "p95_mm": 0.08820571675441462
+            }
+          },
+          "30": {
+            "startup": {
+              "rms_mm": 0.09263156563574193,
+              "p95_mm": 0.17848119141658275
+            },
+            "manipulation": {
+              "rms_mm": 0.04069860180056832,
+              "p95_mm": 0.077261842961335
+            },
+            "settling": {
+              "rms_mm": 0.04217075371554709,
+              "p95_mm": 0.0636568523957687
+            }
+          }
+        },
+        "settling_speed_rms_mm_s": 24.896454413756
+      },
+      "compact5": {
+        "by_cutoff_hz": {
+          "15": {
+            "startup": {
+              "rms_mm": 0.14423113490325382,
+              "p95_mm": 0.22391496046724704
+            },
+            "manipulation": {
+              "rms_mm": 0.13888227599567327,
+              "p95_mm": 0.19020155647770948
+            },
+            "settling": {
+              "rms_mm": 0.10014811156752289,
+              "p95_mm": 0.1104473545995077
+            }
+          },
+          "20": {
+            "startup": {
+              "rms_mm": 0.07753109751450132,
+              "p95_mm": 0.14324396203514211
+            },
+            "manipulation": {
+              "rms_mm": 0.06570840161616202,
+              "p95_mm": 0.09181875258674248
+            },
+            "settling": {
+              "rms_mm": 0.043548958473317384,
+              "p95_mm": 0.049283645336231086
+            }
+          },
+          "30": {
+            "startup": {
+              "rms_mm": 0.03714289053922246,
+              "p95_mm": 0.08494912169880263
+            },
+            "manipulation": {
+              "rms_mm": 0.026185541043578054,
+              "p95_mm": 0.036349541049829154
+            },
+            "settling": {
+              "rms_mm": 0.0189347618054899,
+              "p95_mm": 0.02179714859890032
+            }
+          }
+        },
+        "settling_speed_rms_mm_s": 64.12680573714617
+      }
+    }
+  },
+  "date": "2026-12-08"
+}

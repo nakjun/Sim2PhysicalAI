@@ -71,8 +71,8 @@ def rounded_fold(points, axis, angle, allowance, height):
 
 
 def choreography(rest, time):
-    a_start, a_done, a_open, a_clear, b_touch, b_start, b_done, b_open, end = SCHEDULE
-    angles = np.pi * np.column_stack((blend(time, a_start, a_done), blend(time, b_start, b_done)))
+    angles = np.pi * np.column_stack((blend(time, SCHEDULE.a_start, SCHEDULE.a_folded),
+                                      blend(time, SCHEDULE.b_start, SCHEDULE.b_folded)))
     first = np.array([rounded_fold(rest, 0, angle, HINGE_X, 0.0) for angle in angles[:, 0]])
     first_final = first[-1]
     stack_height = first_final[:, 1].max()
@@ -87,8 +87,15 @@ def choreography(rest, time):
     grip_b_bottom = nearest(rest, [-0.1875 + HINGE_X, 0, rest[grip_b_top, 2]])
     # The second jaw grips the local stack at one site. The two material nodes are a fixture idealization.
     grip = np.array([grip_a, grip_b_top, grip_b_bottom])
+    commands, jaw, active = arm_commands(first, positions, grip[:2], time)
+    return positions, angles, grip, commands, jaw, active
+
+
+def arm_commands(first, positions, top_grip, time):
+    _, a_done, a_open, a_clear, b_touch, b_start, b_done, b_open, end = SCHEDULE
+    grip_a, grip_b_top = top_grip
     a_retreat = np.array([-0.28, 0.185, -0.25])
-    b_ready = first_final[grip_b_top] + [0, 0.16, 0]
+    b_ready = first[-1, grip_b_top] + [0, 0.16, 0]
     b_retreat = np.array([-0.17, 0.19, 0.16])
     a_path, b_path = first[:, grip_a].copy(), positions[:, grip_b_top].copy()
     a_mix = blend(time, a_open, a_clear)[:, None]
@@ -100,7 +107,7 @@ def choreography(rest, time):
     jaw = np.column_stack((12.75 + 242.25 * blend(time, a_done + 0.08, a_open),
                            255 - 242.25 * blend(time, b_touch, b_start) + 242.25 * blend(time, b_done + 0.10, b_open)))
     active = np.select([time < a_open, (time >= b_start) & (time < b_open)], [1, 2], default=0).astype(np.int8)
-    return positions, angles, grip, to_world(np.stack((a_path, b_path), axis=1)), jaw, active
+    return to_world(np.stack((a_path, b_path), axis=1)), jaw, active
 
 
 def write_json(path, value):

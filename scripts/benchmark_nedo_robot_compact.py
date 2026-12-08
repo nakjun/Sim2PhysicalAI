@@ -24,13 +24,20 @@ OUTPUT = COMPACT / "startup-stability" / "robot-square-fold"
 def shared_controls(scene, stride):
     reference = archive(scene / "fold_reference.npz")
     robot = archive(scene / "robot_motion.npz")
-    anchor = archive(scene / "fixed10" / "fold_trajectory.npz")
     time = reference["time_s"]
-    for data in (robot, anchor):
-        np.testing.assert_array_equal(data["time_s"], time)
+    np.testing.assert_array_equal(robot["time_s"], time)
+    nominal, actual = robot_targets(reference, robot)
+    if "pinned" in reference:
+        active = np.zeros(nominal.shape[:2], dtype=bool)
+        grasp = np.split(reference["grip_ids"], [int(reference["grip_a_count"])])
+        for arm, ids in enumerate(grasp, 1):
+            active[np.ix_(robot["active_arm"] == arm, ids)] = True
+        return reference, robot, actual, nominal, reference["pinned"], active
+
+    anchor = archive(scene / "fixed10" / "fold_trajectory.npz")
+    np.testing.assert_array_equal(anchor["time_s"], time)
     for field in ("rest", "faces", "grip_ids"):
         np.testing.assert_array_equal(anchor[field], reference[field])
-    nominal, actual = robot_targets(reference, robot)
     targets = nominal.copy()
     masks = np.empty(targets.shape[:2], dtype=bool)
     active = np.empty_like(masks)
@@ -66,13 +73,42 @@ def robot_jitter(rest, faces, time, masks, poses):
             "methods": {label: motion_metrics(x, windows, weights, sample_hz) for label, x in poses.items()}}
 
 
-def measure(scene, output, checkpoint, repeats, stride):
+def audit_solver_updates(rows, rest, faces, edges):
+    mesh = ipc.CollisionMesh(rest, edges.astype(np.int32), faces.astype(np.int32))
+    broad = ipc.SweepAndPrune()
+    ccd = ipc.TightInclusionCCD(max_iterations=10_000, conservative_rescaling=1.0)
+    unsafe = []
+    truncated = 0
+    for frame, iteration, start, _, proposed, accepted in rows:
+        truncated += bool(np.max(np.linalg.norm(proposed - accepted, axis=1)) > 1e-5)
+        if not np.array_equal(start, accepted) and not ipc.is_step_collision_free(
+                mesh, np.asfortranarray(start, dtype=np.float64), np.asfortranarray(accepted, dtype=np.float64),
+                0.0, broad, ccd):
+            unsafe.append([int(frame), int(iteration)])
+    return {"accepted_paths_checked": len(rows), "unsafe_accepted_paths": unsafe, "dat_truncations_over_0_01_mm": truncated}
+
+
+def measure(scene, output, checkpoint, repeats, stride, audit_iterations=False):
     torch.set_num_threads(1)
     torch.set_float32_matmul_precision("high")
     ipc.set_logger_level(ipc.LoggerLevel.error)
     reference, robot, actual, targets, masks, active = shared_controls(scene, stride)
     fixture = json.loads((scene / "robot_metrics.json").read_text(encoding="utf-8"))
     rest, faces, edges, time, grip = (reference[key] for key in ("rest", "faces", "edges", "time_s", "grip_ids"))
+    garment = "top_grip" in reference
+    if garment:
+        from build_public_double_folds import layer_check
+
+        source = json.loads((scene / "source_metrics.json").read_text(encoding="utf-8"))
+        guides = reference["positions"]
+
+        def stack(positions, frame, first):
+            row = layer_check(rest, faces, guides[frame], positions[frame], not first)
+            return row | {"probes_with_expected_layers": row["matched_rays"], "probe_count": row["reference_overlap_rays"]}
+    else:
+        def stack(positions, frame, first):
+            return stack_summary(positions[frame], faces, first)
+
     sim = IterativeCloth(rest, faces, targets, masks)
     compact = load_optimizer(checkpoint)
     if compact.physical_iterations != 5:
@@ -91,13 +127,22 @@ def measure(scene, output, checkpoint, repeats, stride):
     arrays = {"time_s": time, "rest": rest, "faces": faces, "qpos": robot["qpos"], "grip_ids": grip,
               "active_arm": robot["active_arm"]}
     report = {"gpu": torch.cuda.get_device_name(), "vertices": len(rest), "physics_steps": len(time) - 1,
-              "repeats": repeats, "guide_stride": stride, "reference": "Archived MuJoCo sequential workcell",
+              "repeats": repeats,
               "robot_motion_sha256": sha256((scene / "robot_motion.npz").read_bytes()).hexdigest(),
               "checkpoint_sha256": sha256(checkpoint.read_bytes()).hexdigest(),
               "robot_tracking_peak_mm": fixture["tracking_peak_mm"],
               "methods": {}}
+    if garment:
+        report.update({"reference": "VTO T-shirt quarter fold", "garment": source, "robot_contacts": fixture["contacts"]})
+    else:
+        report.update({"guide_stride": stride, "reference": "Archived MuJoCo sequential workcell"})
+    solver_traces = {}
     for label, (network, iterations) in methods.items():
-        positions = capture_rollout(sim, network, iterations, capture_update=True)
+        if audit_iterations:
+            _, (positions, rows) = sim.run(network, iterations, trace=True, capture_update=True)
+            solver_traces[label] = rows
+        else:
+            positions = capture_rollout(sim, network, iterations, capture_update=True)
         timing, wall = summaries(np.asarray(samples[label]), time)
         if label == "teacher10":
             goal = positions
@@ -105,7 +150,7 @@ def measure(scene, output, checkpoint, repeats, stride):
         free = ~masks
         free_rmse = np.sqrt((errors**2 * free).sum(axis=1) / free.sum(axis=1))
         active_errors = np.linalg.norm(positions[active] - targets[active], axis=-1) * 1000
-        grips = [grip[0], grip[1]]
+        grips = reference.get("top_grip", grip[:2])
         to_tool = np.linalg.norm(positions[:, grips] - actual, axis=-1) * 1000
         # Keep positions and measured progression available independently of CPU CCD.
         arrays[label + "_positions"] = positions
@@ -116,8 +161,8 @@ def measure(scene, output, checkpoint, repeats, stride):
                                    "cloth_to_tcp_peak_mm": [float(to_tool[robot["active_arm"] == j + 1, j].max(initial=0))
                                                             for j in range(2)],
                                    "table_clearance": support_clearance({"positions": positions}, fixture),
-                                   "first_stack": stack_summary(positions[np.searchsorted(time, SCHEDULE.a_folded)], faces, True),
-                                   "final_stack": stack_summary(positions[-1], faces, False)}
+                                   "first_stack": stack(positions, int(np.searchsorted(time, SCHEDULE.a_folded)), True),
+                                   "final_stack": stack(positions, -1, False)}
     ours_end = float(arrays["compact5_wall_s"][-1])
     frame = int(np.searchsorted(arrays["teacher10_wall_s"], ours_end, side="right") - 1)
     report["progress_when_compact_finishes"] = {"shared_solver_s": ours_end, "teacher10_simulated_s": float(time[frame]),
@@ -133,8 +178,13 @@ def measure(scene, output, checkpoint, repeats, stride):
         method["ccd"] = ccd
         write_json(output / "metrics.json", report)
         print(label, {"p95_ms": method["timing"]["p95_ms"], "total_ms": method["timing"]["total_ms"],
-                      "four_layers": method["final_stack"]["probes_with_expected_layers"],
+                      "stack_probes": method["final_stack"]["probes_with_expected_layers"],
                       "unsafe_frames": len(ccd["unsafe_committed_frame_segments"])}, flush=True)
+    for label, rows in solver_traces.items():
+        audit = audit_solver_updates(rows, rest, faces, edges)
+        report["methods"][label]["iteration_ccd"] = audit
+        write_json(output / "metrics.json", report)
+        print(label, len(audit["unsafe_accepted_paths"]), "unsafe accepted updates /", len(rows), flush=True)
 
 
 def main():
@@ -144,11 +194,12 @@ def main():
     parser.add_argument("--checkpoint", type=Path, default=COMPACT / "startup-stability" / "trained5" / "student.pt")
     parser.add_argument("--repeats", type=int, default=3)
     parser.add_argument("--guide-stride", type=int, default=4)
+    parser.add_argument("--audit-iterations", action="store_true")
     args = parser.parse_args()
     if args.repeats < 1 or args.guide_stride < 2:
         parser.error("Use positive repeats and guide stride of at least two")
     args.output.mkdir(parents=True, exist_ok=True)
-    measure(args.scene, args.output, args.checkpoint, args.repeats, args.guide_stride)
+    measure(args.scene, args.output, args.checkpoint, args.repeats, args.guide_stride, args.audit_iterations)
 
 
 if __name__ == "__main__":

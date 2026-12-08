@@ -9,7 +9,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 import pyvista as pv
 
-from render_nedo_four_layer import COLORS, stage
+from render_nedo_four_layer import stage
 from render_nedo_robot_demo import BG, INK, LINE, MUTED, RobotGeometry, font, make_panel, read_json
 from run_nedo_robot_demo import load_mujoco, to_world
 from run_nedo_robot_four_layer import OUTPUT as ROBOT, SCHEDULE, stack_summary
@@ -19,6 +19,17 @@ OUTPUT = ROBOT.parent.parent / "nedo-compact" / "startup-stability" / "robot-squ
 WIDTH, HEIGHT, SCENE_HEIGHT, FPS = 1440, 800, 465, 25
 LABELS = {"teacher10": "NeDO / 10 updates", "compact5": "Ours / 5 updates"}
 BAR_COLORS = {"teacher10": "#376484", "compact5": "#22896f"}
+# Surface colors and lighting follow the open-source NeDO render.py.
+NEDO_CLOTH = {"tshirt": "#dda849", "sheet": "#277da8"}
+
+
+def write_gif(video, output):
+    temporary = output.with_suffix(".tmp.gif")
+    palette = ("fps=15,scale=1080:-2:flags=lanczos,split[a][b];"
+               "[a]palettegen[p];[b][p]paletteuse=dither=none:diff_mode=rectangle")
+    subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", str(video),
+                    "-filter_complex", palette, "-loop", "0", str(temporary)], check=True)
+    temporary.replace(output)
 
 
 def render(scene, data_dir, output):
@@ -26,7 +37,9 @@ def render(scene, data_dir, output):
         time, qpos, rest, faces = (data[key] for key in ("time_s", "qpos", "rest", "faces"))
         poses = {label: data[label + "_positions"] for label in LABELS}
         wall = {label: data[label + "_wall_s"] for label in LABELS}
-    report = read_json(data_dir / "metrics.json")["methods"]
+    metrics = read_json(data_dir / "metrics.json")
+    report = metrics["methods"]
+    garment = "garment" in metrics
     audits = {label: {key: np.asarray(report[label]["ccd"][key], dtype=int)
                       for key in ("pose_intersections_frames", "unsafe_committed_frame_segments")}
               for label in LABELS}
@@ -34,15 +47,13 @@ def render(scene, data_dir, output):
     mj = load_mujoco()
     robot = RobotGeometry(mj, mj.MjModel.from_xml_path(str(scene / "workcell.xml")))
     start_points = robot.points(qpos[0])
-    center = rest[faces].mean(axis=1)
-    colors = COLORS[2 * (center[:, 0] > 0).astype(int) + (center[:, 2] > 0).astype(int)]
+    cloth_color = NEDO_CLOTH["tshirt" if garment else "sheet"]
     plotter = pv.Plotter(shape=(1, 2), off_screen=True, window_size=(WIDTH, SCENE_HEIGHT), border=False)
     panels = {}
     for col, (label, points) in enumerate(poses.items()):
         plotter.subplot(0, col)
-        panels[label] = make_panel(plotter, robot, start_points, {"positions": points, "faces": faces,
-                                                                 "base": rest[:, 0] <= 0}, robot_cfg)
-        panels[label][1].cell_data["cloth"] = colors
+        panels[label] = make_panel(plotter, robot, start_points, {"positions": points, "faces": faces}, robot_cfg,
+                                   cloth_color=cloth_color)
         plotter.camera_position = [(1.42, -1.35, 1.95), (-0.07, 0.0, 0.86), (0.0, 0.0, 1.0)]
         plotter.camera.parallel_scale = 0.76
     plotter.link_views()
@@ -64,7 +75,7 @@ def render(scene, data_dir, output):
     same_compute = [("solver", float(tick), {label: int(np.searchsorted(seconds, tick, side="right") - 1)
                                              for label, seconds in wall.items()}) for tick in clocks]
     sequence = same_time + [same_time[-1]] * (FPS // 2) + same_compute + [same_compute[-1]] * FPS
-    poster_frame = len(same_time) + FPS // 2 + finish
+    poster_frame = 0 if garment else len(same_time) + FPS // 2 + finish
     output.parent.mkdir(parents=True, exist_ok=True)
     temporary = output.with_suffix(".tmp.mp4")
     codec = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "rawvideo", "-pixel_format", "rgb24",
@@ -80,11 +91,12 @@ def render(scene, data_dir, output):
                         frame = indices[label]
                         robot_mesh.points = robot.points(qpos[frame])
                         cloth_mesh.points = to_world(poses[label][frame])
+                        cloth_mesh.compute_normals(cell_normals=False, consistent_normals=False, inplace=True)
                     plotter.render()
                     picture = Image.new("RGB", (WIDTH, HEIGHT), BG)
                     picture.paste(Image.fromarray(plotter.screenshot()).convert("RGB"), (0, 150))
                     draw = ImageDraw.Draw(picture)
-                    draw.text((34, 21), "Two-grasp square fold", font=title, fill=INK)
+                    draw.text((34, 21), "T-shirt quarter fold" if garment else "Two-grasp square fold", font=title, fill=INK)
                     synchronized = mode == "simulation"
                     title_line = "Same simulated time" if synchronized else "Same elapsed solver time"
                     limit = time[-1] if synchronized else final_clock
@@ -99,12 +111,21 @@ def render(scene, data_dir, output):
                         elapsed = wall[label][frame]
                         draw.text((x, 118), LABELS[label], font=heading, fill=INK)
                         draw.text((x + 650, 121), f"{time[frame]:.2f} s simulated", font=body, fill=INK, anchor="ra")
-                        draw.text((x, 625), stage(time[frame]).split("  /  ", 1)[-1], font=body, fill=INK)
+                        action = stage(time[frame]).split("  /  ", 1)[-1]
+                        if garment:
+                            action = action.replace("both layers", "the stack").replace("Four-layer stack", "Folded garment")
+                        draw.text((x, 625), action, font=body, fill=INK)
                         p95 = report[label]["timing"]["p95_ms"]
                         draw.text((x, 657), f"Solver elapsed  {elapsed:.2f} s     Step p95  {p95:.2f} ms", font=body, fill=INK)
                         count_pose, count_path = (np.searchsorted(hits, frame, side="right") for hits in audits[label].values())
-                        target, good, probes = layers(label, frame)
-                        draw.text((x, 691), f"{target} layers  {good}/{probes}     IPC crossings  {count_pose} poses / {count_path} paths",
+                        if garment:
+                            stack = report[label]["final_stack"]
+                            layer_text = (f"Final stack {stack['matched_rays']}/{stack['reference_overlap_rays']}     "
+                                          if frame == len(time) - 1 else "")
+                        else:
+                            target, good, probes = layers(label, frame)
+                            layer_text = f"{target} layers  {good}/{probes}     "
+                        draw.text((x, 691), f"{layer_text}IPC crossings  {count_pose} poses / {count_path} paths",
                                   font=small, fill="#a33e37" if count_pose or count_path else MUTED)
                         draw.rounded_rectangle((x, 724, x + 650, 734), 5, fill="#cfdce0")
                         progress = round(650 * time[frame] / time[-1])
@@ -121,16 +142,22 @@ def render(scene, data_dir, output):
                 raise RuntimeError(f"FFmpeg could not encode {output}")
     finally:
         plotter.close()
-    temporary.replace(output)
-    poster.save(output.with_suffix(".png"))
+    if output.suffix.lower() == ".gif":
+        write_gif(temporary, output)
+        temporary.unlink()
+    else:
+        temporary.replace(output)
+        poster.save(output.with_suffix(".png"))
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--scene", type=Path, default=ROBOT)
     parser.add_argument("--data", type=Path, default=OUTPUT)
-    parser.add_argument("--output", type=Path, default=OUTPUT / "nedo-v0.10-robot-fold.mp4")
+    parser.add_argument("--output", type=Path, default=OUTPUT / "nedo-v0.10-robot-fold.gif")
     args = parser.parse_args()
+    if args.output.suffix.lower() not in {".gif", ".mp4"}:
+        parser.error("Output extension must be .gif or .mp4")
     render(args.scene, args.data, args.output)
 
 

@@ -58,7 +58,7 @@ class RobotGeometry:
                           for gid, points in self.parts])
 
 
-def make_panel(plotter, robot, points, cloth, fixture):
+def make_panel(plotter, robot, points, cloth, fixture, *, cloth_color=None):
     plotter.set_background(BG)
     robot_poly = pv.PolyData(points.copy(), robot.faces)
     robot_poly.cell_data["paint"] = robot.rgb
@@ -67,10 +67,15 @@ def make_panel(plotter, robot, points, cloth, fixture):
     poses = cloth["positions"]
     faces = cloth["faces"]
     cloth_poly = pv.PolyData(to_world(poses[0]), np.column_stack((np.full(len(faces), 3), faces)).ravel())
-    cloth_poly.cell_data["cloth"] = np.where(cloth["base"][faces].all(axis=1)[:, None],
-                                             [62, 104, 139], [30, 145, 122]).astype(np.uint8)
-    plotter.add_mesh(cloth_poly, scalars="cloth", rgb=True, show_edges=True, edge_color="#205461",
-                     line_width=0.45, ambient=0.36, diffuse=0.64)
+    if cloth_color is None:
+        cloth_poly.cell_data["cloth"] = np.where(cloth["base"][faces].all(axis=1)[:, None],
+                                                 [62, 104, 139], [30, 145, 122]).astype(np.uint8)
+        plotter.add_mesh(cloth_poly, scalars="cloth", rgb=True, show_edges=True, edge_color="#205461",
+                         line_width=0.45, ambient=0.36, diffuse=0.64)
+    else:
+        cloth_poly.compute_normals(cell_normals=False, consistent_normals=False, inplace=True)
+        material = plotter.add_mesh(cloth_poly, color=cloth_color, smooth_shading=False, ambient=0.35, specular=0.1)
+        material.prop.interpolation = "phong"
     x0, x1 = fixture["support_x_m"]
     y0, y1 = fixture["support_y_m"]
     z = fixture["support_height_m"]

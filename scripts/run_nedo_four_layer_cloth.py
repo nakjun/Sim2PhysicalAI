@@ -35,12 +35,13 @@ def fixture_layout(rest, grip, stride, t):
 
 def robot_targets(data, motion):
     time, positions, grip = (data[key] for key in ("time_s", "positions", "grip_ids"))
+    first_count = int(data.get("grip_a_count", 1))
     actual = to_cloth(motion["actual_tcp_world_m"])
     error = actual - to_cloth(motion["desired_tcp_world_m"])
     targets = positions.copy()
-    for arm, material in enumerate((grip[:1], grip[1:])):
+    for arm, material in enumerate((grip[:first_count], grip[first_count:])):
         active = motion["active_arm"] == arm + 1
-        # Clamp the second stack's lower node with the same displacement as its upper node.
+        # Translate all cloth nodes at a grasp site by the same measured TCP offset.
         first = np.flatnonzero(active)[0]
         start, stop = time[active][[0, -1]]
         fade = blend(time, start, start + 0.16) * (1 - blend(time, stop - 0.15, stop))
