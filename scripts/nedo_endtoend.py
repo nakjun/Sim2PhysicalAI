@@ -7,6 +7,9 @@ from torch import nn
 from torch.nn import functional as F
 
 
+EDGE_CHUNK = 1024
+
+
 @dataclass
 class ClothGraph:
     rest: torch.Tensor
@@ -18,6 +21,7 @@ class ClothGraph:
     faces: torch.Tensor | None
     rest_face_areas: torch.Tensor | None
     hinge_edges: torch.Tensor | None
+    edge_overlap: tuple[tuple[torch.Tensor, torch.Tensor], ...] | None = None
 
     @classmethod
     def build(cls, rest, edges, faces=None):
@@ -55,6 +59,23 @@ class ClothGraph:
         return cls(rest, edges, torch.tensor(local, device=rest.device), torch.tensor(mask, device=rest.device),
                    exclude, size, faces, areas, hinges)
 
+    def shared_edge_indices(self):
+        if self.edge_overlap is None:
+            incident = [[] for _ in self.rest]
+            for index, (a, b) in enumerate(self.edges.tolist()):
+                incident[a].append(index)
+                incident[b].append(index)
+            blocks = [([], []) for _ in range(0, len(self.edges), EDGE_CHUNK)]
+            for group in incident:
+                for index in group:
+                    rows, cols = blocks[index // EDGE_CHUNK]
+                    rows.extend([index % EDGE_CHUNK] * len(group))
+                    cols.extend(group)
+            self.edge_overlap = tuple((torch.tensor(row, dtype=torch.long, device=self.edges.device),
+                                       torch.tensor(col, dtype=torch.long, device=self.edges.device))
+                                      for row, col in blocks)
+        return self.edge_overlap
+
 
 def gather(values, index):
     sample = torch.arange(len(values), device=values.device)[:, None, None]
@@ -65,17 +86,35 @@ def network(input_size, width, output_size):
     return nn.Sequential(nn.Linear(input_size, width), nn.SiLU(), nn.Linear(width, output_size))
 
 
+def closest_edge_weights(a, b, c, d):
+    u, v, offset = b - a, d - c, a - c
+    uu = u.square().sum(-1).clamp_min(1e-8)
+    vv = v.square().sum(-1).clamp_min(1e-8)
+    uv = (u * v).sum(-1)
+    ur, vr = (u * offset).sum(-1), (v * offset).sum(-1)
+    s = ((uv * vr - vv * ur) / (uu * vv - uv.square()).clamp_min(1e-8)).clamp(0, 1)
+    t = ((uv * s + vr) / vv).clamp(0, 1)
+    s = ((uv * t - ur) / uu).clamp(0, 1)
+    weights = torch.stack((1 - s, s, t - 1, -t), dim=-1)
+    return weights, offset + s[..., None] * u - t[..., None] * v
+
+
 class ClothStep(nn.Module):
     def __init__(self, width=48, depth=3, contacts=6, strain_decoder=False,
-                 surface_contact=False, contact_margin_m=0.003, local_area=False):
+                 surface_contact=False, contact_margin_m=0.003, local_area=False, edge_contacts=0):
         super().__init__()
         self.contacts, self.strain_decoder = contacts, strain_decoder
         self.surface_contact, self.contact_margin_m = surface_contact, contact_margin_m
         self.local_area = local_area
+        self.edge_contacts = edge_contacts
         if surface_contact and not strain_decoder:
             raise ValueError("Surface messages require the strain decoder")
         if local_area and not surface_contact:
             raise ValueError("Local area messages require surface geometry")
+        if edge_contacts < 0:
+            raise ValueError("The number of edge contact candidates must be nonnegative")
+        if edge_contacts and not strain_decoder:
+            raise ValueError("Edge contact messages require the strain decoder")
         self.node = network(17, width, width)
         self.edge = network(7, width, width)
         self.contact = network(8, width, width)
@@ -93,6 +132,10 @@ class ClothStep(nn.Module):
             self.area_gain = nn.Linear(width, 1)
             nn.init.zeros_(self.area_gain.weight)
             nn.init.constant_(self.area_gain.bias, 0.2)
+        if edge_contacts:
+            self.edge_contact_pair = network(8, 16, 1)
+            nn.init.zeros_(self.edge_contact_pair[-1].weight)
+            nn.init.constant_(self.edge_contact_pair[-1].bias, -1.2)
         nn.init.zeros_(self.update[-1].weight)
         nn.init.zeros_(self.update[-1].bias)
 
@@ -163,17 +206,7 @@ class ClothStep(nn.Module):
     def hinge_acceleration(self, current, flight, pinned, graph, margin):
         """One local elastic contact message per pair of opposite hinge edges."""
         ids = graph.hinge_edges
-        a, b, c, d = (current[:, ids] / graph.length).unbind(2)
-        u, v, offset = b - a, d - c, a - c
-        uu = u.square().sum(-1).clamp_min(1e-8)
-        vv = v.square().sum(-1).clamp_min(1e-8)
-        uv = (u * v).sum(-1)
-        ur, vr = (u * offset).sum(-1), (v * offset).sum(-1)
-        s = ((uv * vr - vv * ur) / (uu * vv - uv.square()).clamp_min(1e-8)).clamp(0, 1)
-        t = ((uv * s + vr) / vv).clamp(0, 1)
-        s = ((uv * t - ur) / uu).clamp(0, 1)
-        weights = torch.stack((1 - s, s, t - 1, -t), dim=-1)
-        separation = offset + s[..., None] * u - t[..., None] * v
+        weights, separation = closest_edge_weights(*(current[:, ids] / graph.length).unbind(2))
         distance = separation.norm(dim=-1)
         normal = F.normalize(separation, dim=-1, eps=1e-6)
         flight_separation = ((flight[:, ids] / graph.length) * weights[..., None]).sum(dim=2)
@@ -185,6 +218,55 @@ class ClothStep(nn.Module):
         contributions = impulse[:, :, None] * free_weights[..., None]
         total = torch.zeros_like(current).index_add_(1, ids.flatten(), contributions.flatten(1, 2))
         return total.clamp(-0.35, 0.35)
+
+    @torch.no_grad()
+    def nearby_edges(self, current, flight, graph):
+        edges = graph.edges
+        midpoint = (current[:, edges] + flight[:, edges]).mean(dim=2) * 0.5
+        count = min(self.edge_contacts, len(edges))
+        matches, bands = [], []
+        for index, (rows, cols) in enumerate(graph.shared_edge_indices()):
+            start = index * EDGE_CHUNK
+            distance = torch.cdist(midpoint[:, start:start + EDGE_CHUNK], midpoint)
+            distance[:, rows, cols] = distance.new_full((), torch.inf)
+            values, indices = distance.topk(count, largest=False, sorted=False)
+            matches.append(indices)
+            bands.append(values <= 2.5 * graph.length)
+        return torch.cat(matches, dim=1), torch.cat(bands, dim=1)
+
+    def edge_contact_acceleration(self, previous, current, flight, pinned, graph):
+        indices, valid = self.nearby_edges(current, flight, graph)
+        own = graph.edges[None, :, None].expand(*indices.shape, 2)
+        pairs = torch.cat((own, graph.edges[indices]), dim=-1).flatten(1, 2)
+        length = graph.length
+        points = gather(current, pairs) / length
+        a, b, c, d = points.unbind(2)
+        weights, gap = closest_edge_weights(a, b, c, d)
+        u, v = b - a, d - c
+        alignment = (u * v).sum(-1).abs() / (u.square().sum(-1).clamp_min(1e-8)
+                                            * v.square().sum(-1).clamp_min(1e-8)).sqrt()
+        old = ((gather(previous, pairs) / length) * weights[..., None]).sum(2)
+        incoming_gap = ((gather(flight, pairs) / length) * weights[..., None]).sum(2)
+        distance = gap.norm(dim=-1)
+        old_distance = old.norm(dim=-1)
+        incoming_distance = incoming_gap.norm(dim=-1)
+        margin = (self.contact_margin_m / length).clamp(0.06, 0.28)
+        switched = ((old * gap).sum(-1) < 0) & (old_distance < 2 * margin) & (distance < margin)
+        normal = F.normalize(torch.where(switched[..., None], old, gap), dim=-1, eps=1e-6)
+        signed = (normal * gap).sum(-1)
+        incoming = (normal * incoming_gap).sum(-1)
+        pinned_pair = gather(pinned[..., None], pairs).squeeze(-1)
+        features = torch.stack((distance, old_distance, signed, incoming, incoming_distance,
+                                alignment, pinned_pair.float().mean(-1),
+                                switched.float()), dim=-1).clamp(-4, 4)
+        band = (1 - torch.minimum(distance, incoming_distance) / (2 * margin)).clamp(0, 1)
+        deficit = F.relu(margin - torch.minimum(signed, incoming)).clamp_max(0.30)
+        gain = self.edge_contact_pair(features).sigmoid().squeeze(-1)
+        free = weights.masked_fill(pinned_pair, 0.0)
+        response = 0.5 * valid.flatten(1) * band * gain * deficit / free.square().sum(-1).clamp_min(0.2)
+        messages = normal[:, :, None] * (response[..., None] * free)[..., None]
+        scatter = pairs.flatten(1)[..., None].expand(-1, -1, 3)
+        return torch.zeros_like(current).scatter_add(1, scatter, messages.flatten(1, 2)).clamp(-0.30, 0.30)
 
     def forward(self, previous, current, target, pinned, graph, dt, floor):
         length = graph.length
@@ -236,6 +318,8 @@ class ClothStep(nn.Module):
             acceleration = residual + (0.20 + 0.55 * elasticity) * spring + (0.30 + repulsion) * repel
             if self.surface_contact:
                 acceleration = acceleration + self.surface_acceleration(current, flight, gap, motion, ids, active, risk, pinned, graph, value)
+            if self.edge_contacts:
+                acceleration = acceleration + self.edge_contact_acceleration(previous, current, flight, pinned, graph)
             raw_next = current + (0.45 + 0.45 * damping) * delta + length * acceleration * scale
         else:
             raw_next = flight + length * update.tanh() * 0.22 * scale

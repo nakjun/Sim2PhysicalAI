@@ -75,7 +75,7 @@ def fold_area_loss(predicted, truth, fixed, graph):
     return ((F.relu(limit - signed_ratio).clamp_max(2).square()) * free_face).sum() / free_face.sum().clamp_min(1)
 
 
-def trajectory_loss(model, episode, first, horizon, burn_in=0):
+def trajectory_loss(model, episode, first, horizon, burn_in=0, contact_window=None):
     truth, targets, masks = episode.segments(first, horizon)
     if burn_in:
         old, current = rollout_start(model, episode, first, burn_in)
@@ -89,6 +89,18 @@ def trajectory_loss(model, episode, first, horizon, burn_in=0):
         total = total + cloth_loss(out, truth[:, frame], current, truth[:, frame-1], masks[:, frame], episode.graph, contact)
         if burn_in:
             total = total + 0.07 * fold_area_loss(out, truth[:, frame], masks[:, frame], episode.graph)
+        if contact_window is not None:
+            event, ids, weights = contact_window
+            batch = torch.arange(len(out), device=out.device)[:, None]
+            reference = (truth[:, frame][batch, ids] * weights[..., None]).sum(1)
+            distance = reference.norm(dim=-1)
+            normal = F.normalize(reference, dim=-1, eps=1e-8)
+            margin = (distance * .8).clamp(0.0003, 0.003)
+            signed = signed_gap(out, ids, weights, normal)
+            near_event = (first + frame - 1 - event).abs() <= 4
+            close = near_event & (distance >= 0.0001) & (distance <= 0.007)
+            penetration = (F.relu(margin - signed) / episode.graph.length).clamp_max(1.5).square()
+            total = total + 1.5 * (penetration * close).mean()
         old, current = current, out
     return total / horizon
 

@@ -1,6 +1,7 @@
 """Build CCD-positive contact probes from audited training and validation episodes."""
 
 import argparse
+from itertools import zip_longest
 import json
 from pathlib import Path
 
@@ -97,9 +98,26 @@ def local_state(mesh, start, end, pinned, ids, pair, proposal, toi, broad, ccd):
     return None
 
 
+def phase_frames(count, stride, phases, names):
+    if phases is None:
+        return [(frame, "unsegmented") for frame in range(1, count - 1, stride)]
+    rng = np.random.default_rng(27)
+    groups = []
+    for code, label in enumerate(names):
+        frames = np.flatnonzero(phases == code)
+        frames = frames[(frames > 0) & (frames < count - 1)]
+        chunks = np.array_split(frames, 3) if label == "second_fold" else (frames,)
+        for index, chunk in enumerate(chunks):
+            part = f"{label}_{index + 1}" if len(chunks) > 1 else str(label)
+            groups.append([(int(frame), part) for frame in rng.permutation(chunk[::stride])])
+    return [item for group in zip_longest(*groups) for item in group if item is not None]
+
+
 def build_episode(entry, destination, limit, local):
     with np.load(ROOT / entry["path"]) as data:
         rest, faces, edges, trajectory, pinned = (data[name] for name in ("rest", "faces", "edges", "positions", "pinned"))
+        phases = data["phase"] if "phase" in data else None
+        phase_names = data["phase_names"] if "phase_names" in data else ()
     pinned = np.broadcast_to(pinned, trajectory.shape[:2])
     rest = rest.astype(np.float64)
     mesh = ipc.CollisionMesh(rest, edges.astype(np.int32), faces.astype(np.int32))
@@ -112,8 +130,9 @@ def build_episode(entry, destination, limit, local):
     samples = []
     # Spread the probes across the whole motion, with a cap on repeated local pairs.
     pair_counts = {}
+    phase_counts = {}
     stride = 2 if entry["split"] == "train" else 3
-    for frame in range(1, len(trajectory) - 1, stride):
+    for frame, phase in phase_frames(len(trajectory), stride, phases, phase_names):
         if len(samples) >= limit:
             break
         start, end = np.asfortranarray(trajectory[frame], dtype=np.float64), np.asfortranarray(trajectory[frame+1], dtype=np.float64)
@@ -138,6 +157,7 @@ def build_episode(entry, destination, limit, local):
             previous[pinned[frame+1]] = trajectory[frame-1][pinned[frame+1]]
             sample = (frame, kind, ids, previous, proposed, weights, normal, toi)
             samples.append((*sample, current, truth) if local else sample)
+            phase_counts[phase] = phase_counts.get(phase, 0) + 1
             pair_counts[pair_key] = pair_counts.get(pair_key, 0) + 1
             used_kinds.add(kind)
     if not samples:
@@ -152,7 +172,7 @@ def build_episode(entry, destination, limit, local):
     np.savez_compressed(path, **data)
     return {"name": entry["name"], "split": entry["split"], "path": str(path.relative_to(destination)),
             "scope": "local" if local else "nonlocal", "hits_vt": int(np.count_nonzero(data["kind"] == 0)),
-            "hits_ee": int(np.count_nonzero(data["kind"] == 1))}
+            "hits_ee": int(np.count_nonzero(data["kind"] == 1)), "phase_counts": phase_counts}
 
 
 def main():

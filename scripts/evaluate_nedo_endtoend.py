@@ -49,8 +49,39 @@ def control_data(case):
     return data, np.broadcast_to(mask, targets.shape[:2]).copy(), targets, None, -10.0, old["gt_timing"]["p95_ms"]
 
 
+class CapturedClothRollout:
+    """Replay the same one-pass Student step with fixed-shape CUDA buffers."""
+
+    def __init__(self, model, initial, target, mask, cloth, dt, support):
+        self.previous = initial[None].clone()
+        self.current = initial[None].clone()
+        self.target = target.clone()
+        self.mask = mask.clone()
+        device = initial.device
+        stream = torch.cuda.current_stream(device)
+        warmup = torch.cuda.Stream(device=device)
+        warmup.wait_stream(stream)
+        with torch.cuda.stream(warmup):
+            for _ in range(3):
+                model(self.previous, self.current, self.target, self.mask, cloth, dt, support)
+        stream.wait_stream(warmup)
+        self.step_graph = torch.cuda.CUDAGraph()
+        with torch.cuda.graph(self.step_graph):
+            result, _ = model(self.previous, self.current, self.target, self.mask, cloth, dt, support)
+            self.previous.copy_(self.current)
+            self.current.copy_(result)
+        self.previous.copy_(initial[None])
+        self.current.copy_(initial[None])
+
+    def step(self, target, mask):
+        self.target.copy_(target)
+        self.mask.copy_(mask)
+        self.step_graph.replay()
+        return self.current[0]
+
+
 @torch.inference_mode()
-def rollout(model, data, masks, commands, *, robot, device, floor):
+def rollout(model, data, masks, commands, *, robot, device, floor, cuda_graph=False):
     rest, edges, time = (data[key] for key in ("rest", "edges", "time_s"))
     graph = ClothGraph.build(torch.as_tensor(rest, device=device, dtype=torch.float32),
                              torch.as_tensor(edges, device=device, dtype=torch.long),
@@ -60,8 +91,12 @@ def rollout(model, data, masks, commands, *, robot, device, floor):
     dt = torch.tensor(float(np.median(np.diff(time))), device=device)
     support = torch.tensor(floor, device=device)
     previous = current = torch.as_tensor(data["positions"][0], device=device, dtype=torch.float32)
-    for _ in range(12):
-        model(previous[None], current[None], target[1:2], pinned[1:2], graph, dt, support)
+    captured = None
+    if cuda_graph:
+        captured = CapturedClothRollout(model, current, target[1:2], pinned[1:2], graph, dt, support)
+    else:
+        for _ in range(12):
+            model(previous[None], current[None], target[1:2], pinned[1:2], graph, dt, support)
     if device == "cuda":
         torch.cuda.synchronize()
     output, timings = [current.cpu().numpy()], []
@@ -77,8 +112,11 @@ def rollout(model, data, masks, commands, *, robot, device, floor):
                 offset = current - target[i-1]
                 began = time[i-1]
             command = command + offset * (1 - blend(t, began, began + 0.17))
-        next_position, _ = model(previous[None], current[None], command[None], pinned[i:i+1], graph, dt, support)
-        previous, current = current, next_position[0]
+        if captured is None:
+            next_position, _ = model(previous[None], current[None], command[None], pinned[i:i+1], graph, dt, support)
+            previous, current = current, next_position[0]
+        else:
+            current = captured.step(command[None], pinned[i:i+1])
         if device == "cuda":
             torch.cuda.synchronize()
         timings.append((perf_counter() - start) * 1000)
@@ -86,13 +124,15 @@ def rollout(model, data, masks, commands, *, robot, device, floor):
     return np.asarray(output), np.asarray(timings)
 
 
-def evaluate(output, checkpoint, cases, device):
+def evaluate(output, checkpoint, cases, device, cuda_graph=False):
     state = torch.load(checkpoint, map_location=device, weights_only=True)
     model = ClothStep(**state["config"]).to(device).eval()
+    model.load_state_dict(state["model"])
     for case in cases:
         reference, mask, targets, actual, floor, baseline = control_data(case)
         robot = actual is not None
-        poses, milliseconds = rollout(model, reference, mask, targets, robot=robot, device=device, floor=floor)
+        poses, milliseconds = rollout(model, reference, mask, targets, robot=robot, device=device, floor=floor,
+                                      cuda_graph=cuda_graph)
         if not np.isfinite(poses).all():
             raise RuntimeError(f"{case} became non-finite in closed loop")
         path = output / "evaluation" / case
@@ -108,7 +148,7 @@ def evaluate(output, checkpoint, cases, device):
                    "free_vertex_rollout_rmse_mm": float(1000 * np.sqrt(err[~mask].mean())),
                    "free_vertex_final_rmse_mm": float(1000 * np.sqrt(err[-1, ~mask[-1]].mean())),
                    "device": torch.cuda.get_device_name() if device == "cuda" else device,
-                   "student_passes_per_step": 1, "runtime_projection": False}
+                   "student_passes_per_step": 1, "runtime_projection": False, "cuda_graph": cuda_graph}
         if "fine_tune_updates" in state:
             metrics["fine_tune_updates"] = state["fine_tune_updates"]
         if robot:
@@ -154,14 +194,17 @@ def main():
     parser.add_argument("--checkpoint", type=Path)
     parser.add_argument("--cases", nargs="+", choices=CASES, default=CASES)
     parser.add_argument("--device", choices=("cuda", "cpu"), default="cuda")
+    parser.add_argument("--cuda-graph", action="store_true", help="Capture each one-pass Student step on CUDA")
     parser.add_argument("--audit-only", action="store_true")
     args = parser.parse_args()
+    if args.cuda_graph and args.device != "cuda":
+        parser.error("--cuda-graph requires --device cuda")
     torch.set_num_threads(1)
     torch.set_float32_matmul_precision("high")
     if args.audit_only:
         audit(args.output, args.cases)
     else:
-        evaluate(args.output, args.checkpoint or args.output / "student.pt", args.cases, args.device)
+        evaluate(args.output, args.checkpoint or args.output / "student.pt", args.cases, args.device, args.cuda_graph)
 
 
 if __name__ == "__main__":
