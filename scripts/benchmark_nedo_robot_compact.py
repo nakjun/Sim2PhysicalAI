@@ -1,0 +1,155 @@
+"""Compare NeDO 10 and compact 5 on the same sequential Panda hand motion."""
+
+import argparse
+from hashlib import sha256
+import json
+from pathlib import Path
+
+import numpy as np
+import torch
+
+from benchmark_nedo_speed_jitter import PIN_MARGIN_S, evaluation_windows, motion_metrics, stable_free_area
+from check_nedo_fold import ipc
+from evaluate_nedo_endtoend import archive
+from nedo_compact import IterativeCloth, OUTPUT as COMPACT, load_optimizer
+from run_nedo_four_layer_cloth import fixture_layout, robot_targets
+from run_nedo_robot_demo import support_clearance
+from run_nedo_robot_four_layer import OUTPUT as ROBOT, SCHEDULE, audit_reference, blend, stack_summary, write_json
+from train_nedo_startup import capture_rollout
+
+
+OUTPUT = COMPACT / "startup-stability" / "robot-square-fold"
+
+
+def shared_controls(scene, stride):
+    reference = archive(scene / "fold_reference.npz")
+    robot = archive(scene / "robot_motion.npz")
+    anchor = archive(scene / "fixed10" / "fold_trajectory.npz")
+    time = reference["time_s"]
+    for data in (robot, anchor):
+        np.testing.assert_array_equal(data["time_s"], time)
+    for field in ("rest", "faces", "grip_ids"):
+        np.testing.assert_array_equal(anchor[field], reference[field])
+    nominal, actual = robot_targets(reference, robot)
+    targets = nominal.copy()
+    masks = np.empty(targets.shape[:2], dtype=bool)
+    active = np.empty_like(masks)
+    previous = None
+    for frame, tick in enumerate(time):
+        support, guide, grip = fixture_layout(reference["rest"], reference["grip_ids"], stride, tick)
+        active[frame] = grip
+        masks[frame] = support | guide | grip
+        if previous is None or not np.array_equal(masks[frame], previous):
+            engage = max(0, frame - 1)
+            offset = anchor["positions"][engage] - nominal[engage]
+            previous = masks[frame]
+        targets[frame] += offset * (1 - blend(tick, time[engage], time[engage] + .17))
+    return reference, robot, actual, targets, masks, active
+
+
+def summaries(samples, time):
+    runs = [{"p50_ms": float(np.median(steps)), "p95_ms": float(np.quantile(steps, .95)),
+             "total_ms": float(steps.sum())} for steps in samples]
+    wall = np.r_[0., np.median(np.cumsum(samples, axis=1), axis=0) / 1000]
+    timing = {key: float(np.median([r[key] for r in runs])) for key in runs[0]}
+    timing["runs"] = runs
+    timing["first_fold_wall_s"] = float(wall[np.searchsorted(time, SCHEDULE.a_folded)])
+    timing["second_fold_wall_s"] = float(wall[np.searchsorted(time, SCHEDULE.b_folded)])
+    return timing, wall
+
+
+def robot_jitter(rest, faces, time, masks, poses):
+    sample_hz = 1 / (time[1] - time[0])
+    bounds, windows = evaluation_windows({"time_s": time, "spec": {"duration_s": SCHEDULE.b_released}})
+    weights = stable_free_area(rest, faces, masks, round(PIN_MARGIN_S * sample_hz))
+    return {"sample_hz": float(sample_hz), "windows_s": bounds, "pin_margin_s": PIN_MARGIN_S,
+            "methods": {label: motion_metrics(x, windows, weights, sample_hz) for label, x in poses.items()}}
+
+
+def measure(scene, output, checkpoint, repeats, stride):
+    torch.set_num_threads(1)
+    torch.set_float32_matmul_precision("high")
+    ipc.set_logger_level(ipc.LoggerLevel.error)
+    reference, robot, actual, targets, masks, active = shared_controls(scene, stride)
+    fixture = json.loads((scene / "robot_metrics.json").read_text(encoding="utf-8"))
+    rest, faces, edges, time, grip = (reference[key] for key in ("rest", "faces", "edges", "time_s", "grip_ids"))
+    sim = IterativeCloth(rest, faces, targets, masks)
+    compact = load_optimizer(checkpoint)
+    if compact.physical_iterations != 5:
+        raise ValueError("Expected a compact checkpoint trained for five updates")
+    methods = {"teacher10": (None, 10), "compact5": (compact, 5)}
+    for network, iterations in methods.values():
+        sim.run(network, iterations, capture_update=True)
+    samples = {label: [] for label in methods}
+    order = list(methods)
+    for index in range(repeats):
+        for label in (order if index % 2 == 0 else order[::-1]):
+            network, iterations = methods[label]
+            timings, _ = sim.run(network, iterations, capture_update=True)
+            samples[label].append(timings)
+            print(label, "robot time run", index + 1, round(float(timings.sum()) / 1000, 3), "s", flush=True)
+    arrays = {"time_s": time, "rest": rest, "faces": faces, "qpos": robot["qpos"], "grip_ids": grip,
+              "active_arm": robot["active_arm"]}
+    report = {"gpu": torch.cuda.get_device_name(), "vertices": len(rest), "physics_steps": len(time) - 1,
+              "repeats": repeats, "guide_stride": stride, "reference": "Archived MuJoCo sequential workcell",
+              "robot_motion_sha256": sha256((scene / "robot_motion.npz").read_bytes()).hexdigest(),
+              "checkpoint_sha256": sha256(checkpoint.read_bytes()).hexdigest(),
+              "robot_tracking_peak_mm": fixture["tracking_peak_mm"],
+              "methods": {}}
+    for label, (network, iterations) in methods.items():
+        positions = capture_rollout(sim, network, iterations, capture_update=True)
+        timing, wall = summaries(np.asarray(samples[label]), time)
+        if label == "teacher10":
+            goal = positions
+        errors = np.linalg.norm(positions - goal, axis=-1) * 1000
+        free = ~masks
+        free_rmse = np.sqrt((errors**2 * free).sum(axis=1) / free.sum(axis=1))
+        active_errors = np.linalg.norm(positions[active] - targets[active], axis=-1) * 1000
+        grips = [grip[0], grip[1]]
+        to_tool = np.linalg.norm(positions[:, grips] - actual, axis=-1) * 1000
+        # Keep positions and measured progression available independently of CPU CCD.
+        arrays[label + "_positions"] = positions
+        arrays[label + "_wall_s"] = wall
+        report["methods"][label] = {"iterations": iterations, "timing": timing,
+                                   "free_shape_p95_rmse_mm": float(np.quantile(free_rmse, .95)),
+                                   "peak_grasp_command_error_mm": float(active_errors.max(initial=0)),
+                                   "cloth_to_tcp_peak_mm": [float(to_tool[robot["active_arm"] == j + 1, j].max(initial=0))
+                                                            for j in range(2)],
+                                   "table_clearance": support_clearance({"positions": positions}, fixture),
+                                   "first_stack": stack_summary(positions[np.searchsorted(time, SCHEDULE.a_folded)], faces, True),
+                                   "final_stack": stack_summary(positions[-1], faces, False)}
+    ours_end = float(arrays["compact5_wall_s"][-1])
+    frame = int(np.searchsorted(arrays["teacher10_wall_s"], ours_end, side="right") - 1)
+    report["progress_when_compact_finishes"] = {"shared_solver_s": ours_end, "teacher10_simulated_s": float(time[frame]),
+                                              "compact5_simulated_s": float(time[-1])}
+    poses_by_method = {label: arrays[label + "_positions"] for label in methods}
+    report["jitter"] = robot_jitter(rest, faces, time, masks, poses_by_method)
+    np.savez_compressed(output / "robot_compact.npz", **arrays)
+    write_json(output / "metrics.json", report)
+    for label in methods:
+        poses = arrays[label + "_positions"].astype(np.float64)
+        ccd = audit_reference(poses, rest, faces, edges)
+        method = report["methods"][label]
+        method["ccd"] = ccd
+        write_json(output / "metrics.json", report)
+        print(label, {"p95_ms": method["timing"]["p95_ms"], "total_ms": method["timing"]["total_ms"],
+                      "four_layers": method["final_stack"]["probes_with_expected_layers"],
+                      "unsafe_frames": len(ccd["unsafe_committed_frame_segments"])}, flush=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--scene", type=Path, default=ROBOT)
+    parser.add_argument("--output", type=Path, default=OUTPUT)
+    parser.add_argument("--checkpoint", type=Path, default=COMPACT / "startup-stability" / "trained5" / "student.pt")
+    parser.add_argument("--repeats", type=int, default=3)
+    parser.add_argument("--guide-stride", type=int, default=4)
+    args = parser.parse_args()
+    if args.repeats < 1 or args.guide_stride < 2:
+        parser.error("Use positive repeats and guide stride of at least two")
+    args.output.mkdir(parents=True, exist_ok=True)
+    measure(args.scene, args.output, args.checkpoint, args.repeats, args.guide_stride)
+
+
+if __name__ == "__main__":
+    main()

@@ -5,12 +5,8 @@ import csv
 import json
 from pathlib import Path
 
-import matplotlib
 import numpy as np
 from scipy.signal import butter, sosfiltfilt
-
-matplotlib.use("Agg")
-from matplotlib import pyplot as plt
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -103,6 +99,11 @@ def read_case(directory, spec):
 
 
 def plot(cases, output):
+    import matplotlib
+
+    matplotlib.use("Agg")
+    from matplotlib import pyplot as plt
+
     plt.rcParams.update({"font.family": "DejaVu Sans", "axes.spines.top": False, "axes.spines.right": False,
                          "axes.labelcolor": "#284654", "xtick.color": "#405660", "ytick.color": "#405660"})
     fig, axes = plt.subplots(2, 2, figsize=(11.2, 7.5), sharey=True)
