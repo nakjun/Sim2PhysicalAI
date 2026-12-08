@@ -12,7 +12,7 @@ import pyvista as pv
 
 from analyze_nedo_jitter import high_pass, rest_area_weights, rms, rms_over_space
 from render_nedo_student_comparisons import font
-from run_nedo_robot_demo import OUTPUT, PROJECT_NAME, load_mujoco, to_world
+from run_nedo_robot_demo import BASES, OUTPUT, PROJECT_NAME, load_mujoco, support_clearance, to_world
 
 
 METHODS = {"fixed10": "GT / NeDO 10 iterations", "warm6": "PRED / Student + NeDO 5 iterations"}
@@ -76,12 +76,13 @@ def make_panel(plotter, robot, points, cloth, fixture):
     z = fixture["support_height_m"]
     plotter.add_mesh(pv.Box(bounds=(x0, x1, y0, y1, z-0.054, z)), color="#9aabb4", smooth_shading=False)
     plotter.add_mesh(pv.Box(bounds=(x0+0.028, x0+0.11, y0+0.04, y1-0.04, 0, z-0.054)), color="#617681")
-    plotter.add_mesh(pv.Box(bounds=(x0-0.004, x0+0.047, -0.31, 0.31, z+0.01, z+0.027)), color="#465966")
-    for i, y in enumerate((0.647, -0.647)):
+    if fixture.get("visible_edge_clamp", True):
+        plotter.add_mesh(pv.Box(bounds=(x0-0.004, x0+0.047, -0.31, 0.31, z+0.01, z+0.027)), color="#465966")
+    for i, (x, y) in enumerate(fixture.get("bases_xy_m", BASES)):
         color = ARM_COLORS[("A", "B")[i]]
-        plotter.add_mesh(pv.Cylinder(center=(0.02, y, 0.345), direction=(0, 0, 1), height=0.69, radius=0.117),
+        plotter.add_mesh(pv.Cylinder(center=(x, y, 0.345), direction=(0, 0, 1), height=0.69, radius=0.117),
                          color="#516671", smooth_shading=True)
-        plotter.add_mesh(pv.Cylinder(center=(0.02, y, 0.677), direction=(0, 0, 1), height=0.018, radius=0.125),
+        plotter.add_mesh(pv.Cylinder(center=(x, y, 0.677), direction=(0, 0, 1), height=0.018, radius=0.125),
                          color=color, smooth_shading=True)
     plotter.add_mesh(pv.Box(bounds=(-1.4, 1.4, -1.4, 1.4, -0.04, -0.015)), color="#dae3e7",
                      smooth_shading=False)
@@ -89,18 +90,6 @@ def make_panel(plotter, robot, points, cloth, fixture):
     plotter.enable_parallel_projection()
     plotter.camera.parallel_scale = 0.88
     return robot_poly, cloth_poly
-
-
-def support_clearance(cloth, fixture):
-    # A vertex-footprint measurement for the rigid support, separate from cloth CCD.
-    xyz = to_world(cloth["positions"])
-    x, y, z = xyz.transpose(2, 0, 1)
-    x0, x1 = fixture["support_x_m"]
-    y0, y1 = fixture["support_y_m"]
-    over = (x >= x0) & (x <= x1) & (y >= y0) & (y <= y1)
-    clearance = z - fixture["support_height_m"]
-    return {"minimum_vertex_clearance_mm": 1000 * float(clearance[over].min()),
-            "frames_with_vertex_below_support_top": int(np.sum(np.any(over & (clearance < -1e-5), axis=1)))}
 
 
 def evaluate(args):

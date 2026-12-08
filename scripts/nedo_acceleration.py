@@ -76,7 +76,7 @@ def load_policy(checkpoint, device="cuda"):
 
 
 class FoldExperiment:
-    def __init__(self, resolution, grip_ids, target, duration, hold):
+    def __init__(self, resolution, grip_ids, target=None, duration=0, hold=0):
         settings = CONDITIONS | {"device": "cuda", "resolution": resolution, "duration": duration, "hold": hold}
         self.solver, self.rest, self.faces, self.grip, self.pinned, physics = make_fold_problem(
             SimpleNamespace(**settings), grip_ids)
@@ -86,15 +86,12 @@ class FoldExperiment:
         self.dt = physics.dt
         self.device = self.solver.model.rest.device
         self.steps = round((duration + hold) / self.dt)
-        self.free = (~self.pinned).nonzero().flatten().to(self.device)
-        self.pin = self.pinned.nonzero().flatten().to(self.device)
-        self.grip_rows = self.grip[self.pinned].nonzero().flatten().to(self.device)
+        self.pin_layout(self.pinned, self.grip)
         self.edges = as_array(self.solver.model.edges)
         ids, weights, length = topology(self.edges, self.rest.numpy())
         self.neighbors = tuple(torch.as_tensor(value, device=self.device) for value in (ids, weights))
         self.local_length = torch.as_tensor(length, device=self.device)
         self.edge_scale = float(np.median(length))
-        self.fixed = self.pinned.to(self.device)
         self.edge_gpu = self.solver.model.edges.long()
         self.face_gpu = self.solver.model.faces.long()
         empty = self.solver.model.rest.new_empty((0, 3))
@@ -103,6 +100,16 @@ class FoldExperiment:
         self.pin_targets = torch.stack([self.rest[self.pinned], *(value for value, _ in controls)]).to(self.device)
         self.controls = [Control(empty, empty, value) for value in self.pin_targets[1:]]
         self.angles = [0.0, *(angle for _, angle in controls)]
+
+    def pin_layout(self, pinned, grip):
+        self.pinned, self.grip = pinned, grip
+        self.fixed = pinned.to(self.device)
+        self.pin = self.fixed.nonzero().flatten()
+        self.free = (~self.fixed).nonzero().flatten()
+        self.grip_rows = grip[pinned].nonzero().flatten().to(self.device)
+        self.solver.model.pinned.copy_(self.fixed)
+        self.solver.pin_indices = self.pin
+        self.solver.has_pins = self.pin.numel() > 0
 
     def norm_stats(self, value):
         distance = value.square().sum(-1)

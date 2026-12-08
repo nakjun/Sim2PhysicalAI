@@ -22,6 +22,7 @@ TABLE_X = (-0.35, 0.0)
 TABLE_Y = (-0.335, 0.335)
 ROBOT_DT = 1 / 1200
 HOME = np.array([0, 0, 0, -np.pi / 2, 0, np.pi / 2, -np.pi / 4])
+BASES = ((0.02, 0.647), (0.02, -0.647))
 
 
 def to_world(x):
@@ -32,6 +33,16 @@ def to_cloth(x):
     return ((x - [0, 0, CLOTH_Z]) * [1, -1, 1])[..., [0, 2, 1]]
 
 
+def support_clearance(cloth, fixture):
+    x, y, z = to_world(cloth["positions"]).transpose(2, 0, 1)
+    x0, x1 = fixture["support_x_m"]
+    y0, y1 = fixture["support_y_m"]
+    over = (x >= x0) & (x <= x1) & (y >= y0) & (y <= y1)
+    clearance = z - fixture["support_height_m"]
+    return {"minimum_vertex_clearance_mm": 1000 * float(clearance[over].min()) if over.any() else None,
+            "frames_with_vertex_below_support_top": int(np.sum(np.any(over & (clearance < -1e-5), axis=1)))}
+
+
 def load_mujoco():
     sys.path.insert(0, str(OUTPUT / "deps"))
     import mujoco
@@ -39,7 +50,7 @@ def load_mujoco():
     return mujoco
 
 
-def build_scene(asset, output):
+def build_scene(asset, output, *, bases=BASES):
     root = ET.parse(asset / "panda.xml").getroot()
     root.set("model", PROJECT_NAME)
     root.find("compiler").set("meshdir", (asset / "assets").resolve().as_posix())
@@ -52,7 +63,7 @@ def build_scene(asset, output):
         original = list(group)
         for child in original:
             group.remove(child)
-        for arm, side in zip(ARMS, (1, -1)):
+        for arm, side, (base_x, base_y) in zip(ARMS, (1, -1), bases):
             for child in original:
                 copy = deepcopy(child)
                 for element in copy.iter():
@@ -60,7 +71,7 @@ def build_scene(asset, output):
                         if attr in element.attrib:
                             element.set(attr, f"{arm}_{element.get(attr)}")
                 if section == "worldbody" and copy.tag == "body":
-                    copy.set("pos", f"0.02 {side * 0.647} 0.69")
+                    copy.set("pos", f"{base_x} {base_y} 0.69")
                     yaw = -side * np.pi / 2
                     copy.set("quat", f"{np.cos(yaw/2)} 0 0 {np.sin(yaw/2)}")
                     hand = next(e for e in copy.iter("body") if e.get("name") == f"{arm}_hand")
@@ -125,7 +136,9 @@ def command_path(source, playback):
     return t, to_world(points.reshape(-1, 2, 3)), grip_ids, resolution
 
 
-def simulate(mj, model, ids, time, desired):
+def simulate(mj, model, ids, time, desired, *, jaw_command=None):
+    if jaw_command is None:
+        jaw_command = np.full((len(time), len(ids)), 12.75)
     ik_data = mj.MjData(model)
     references = np.empty((len(time), 2, 7))
     for arm_idx, arm in enumerate(ids):
@@ -137,7 +150,7 @@ def simulate(mj, model, ids, time, desired):
     data = mj.MjData(model)
     for i, arm in enumerate(ids):
         data.qpos[arm["q"]] = references[0, i]
-        data.qpos[arm["finger"]] = 0.002
+        data.qpos[arm["finger"]] = 0.04 * jaw_command[0, i] / 255
     mj.mj_forward(model, data)
 
     arm_by_geom = [mj.mj_id2name(model, mj.mjtObj.mjOBJ_BODY, bid) or "" for bid in model.geom_bodyid]
@@ -159,7 +172,8 @@ def simulate(mj, model, ids, time, desired):
                     damp = -model.actuator_biasprm[a, 2]
                     command = q_ref + (damp * qd_ref + data.qfrc_bias[arm["dof"]]) / gain
                     data.ctrl[a] = np.clip(command, model.actuator_ctrlrange[a, 0], model.actuator_ctrlrange[a, 1])
-                    data.ctrl[arm["finger_act"]] = 12.75
+                    data.ctrl[arm["finger_act"]] = (jaw_command[k - 1, arm_idx] * (1 - fraction)
+                                                   + jaw_command[k, arm_idx] * fraction)
                 mj.mj_step(model, data)
                 mj.mj_fwdPosition(model, data)
                 flags = set()
