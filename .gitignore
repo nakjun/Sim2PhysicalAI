@@ -1,3 +1,10 @@
 __pycache__/
 *.py[cod]
 outputs/
+
+# Local upstream checkout and trained weights
+/nedo/
+*.pt
+*.pth
+*.ckpt
+*.safetensors
