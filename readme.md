@@ -1,275 +1,38 @@
-# QoS-Aware CUDA XPBD Cloth Simulator
+# NeDO 천 시뮬레이션 가속 실험
 
-This repository contains a Python + Numba CUDA research prototype for
-high-resolution XPBD cloth simulation. It was developed from the user's previous
-`PBD-Cloth-CUDA-Python` research code style: regular-grid cloth particles,
-graph-colored constraints, CUDA prediction/projection/update kernels, benchmark
-logging, and render-cut generation.
+- NeDO를 교사로 사용해 자기충돌 보정을 유지하면서 어려운 천 조작의 스텝 지연시간 p95를 20% 줄이는 연구 프로토타입이다.
+- 기존 XPBD 프로젝트 설명은 [QoS-Aware CUDA XPBD 문서](docs/xpbd-readme.md)에 있다.
 
-The central research direction is:
+## 1. 데이터셋 생성
 
-```text
-same perceived quality, less time
-```
+- [천 접기 생성](scripts/run_nedo_multires.py)에서 9×9·13×13·21×21 메시와 다섯 그리퍼 위치로 에피소드 15개를 생성한다. 정점 위치·속도 및 NeDO의 DAT 전후 변위를 기록한다.
+- [접촉 라벨 생성](scripts/build_nedo_contact_dataset.py)에서 VT·EE 후보 77,082쌍의 3 mm 접근과 0 mm 교차를 구분한다. 학습·검증·테스트는 에피소드 단위로 분할한다.
 
-Instead of solving every XPBD constraint with the same iteration budget, this
-prototype allocates more solver work to perceptually important regions such as
-gaze, hand-proximity, and contact regions, while reducing work in background
-regions.
+## 2. 지식 증류(KD)
 
-## Research Gap
+- [접촉 Student](scripts/train_nedo_contact_student.py)는 접촉 후보의 위험도와 NeDO가 DAT로 보정한 변위 축소율을 학습한다.
+- [가속 Student](scripts/train_nedo_acceleration.py)는 NeDO 10회 반복의 중간 상태로 종료 MLP를, DAT가 승인한 교사 변위로 초기 변위 GNN을 학습한다. 초기 변위 모델은 Student 제안 1회와 NeDO 5회를 사용한다.
 
-Uniform XPBD solvers spend the same numerical effort on all constraints, even
-though not all simulation errors are equally visible or interaction-critical in
-XR and interactive graphics. This becomes especially limiting at high
-resolutions, where constraint projection dominates frame time.
+## 3. 성능 평가
 
-Existing heterogeneous or GPU XPBD schedulers mainly optimize throughput,
-parallelism, or device assignment. They do not directly optimize solver work
-around perceptual or interaction-driven importance such as:
+- [가속 벤치마크](scripts/benchmark_nedo_acceleration.py)에서 동일한 조작으로 NeDO 10회와 Student를 비교한다. 타이밍에서 궤적 기록과 오프라인 CCD를 분리하고 스텝 p95, 자기교차, 정점 RMSE를 보고한다.
+- [고해상도 케이스](scripts/nedo_dense_cases.py)는 33×33·41×41 메시의 세 점 접기와 비대칭 재접기를 정의한다. [떨림 분석](scripts/analyze_nedo_jitter.py)은 300 Hz 궤적에서 조작 중 고주파 변위와 정지 후 잔류 진동을 비교한다.
+- [학습·평가 설계와 합격 기준](docs/nedo-acceleration-design.md)
 
-- gaze/foveal region
-- hand/controller proximity
-- contact with collision objects
-- haptic or interaction-critical constraints
-- frame-budget or thermal pressure
+## 4. 로봇팔 연결
 
-This prototype explores that gap by making XPBD scheduling QoS-aware.
+- [두 로봇팔 동역학](scripts/run_nedo_robot_demo.py)에서 MuJoCo Franka Panda 두 팔의 역기구학과 관절 제어를 계산해 실제 시뮬레이션 손끝 위치를 저장한다.
+- [로봇팔–천 연동](scripts/run_nedo_robot_cloth.py)은 동일한 손끝 위치를 NeDO와 Student의 천 부착점에 전달한다. [3D 데모](scripts/render_nedo_robot_demo.py)는 로봇과 천의 저장된 상태를 함께 재생한다.
+- 1,089정점 데모는 GT와 Pred에서 자기교차 0건을 기록했다. 천 솔버의 스텝 p95는 30.67 ms에서 20.30 ms로 줄었다.
+- 현재 연동은 MuJoCo에서 NeDO로 손끝 위치를 전달하는 방식이다. 천 반력 피드백과 실물 로봇 검증은 후속 범위다.
 
-## Novelty
+## 개발 환경과 라이브러리
 
-The current project novelty is not just "skip some constraints." The intended
-contribution is a constraint-level QoS scheduling framework for XPBD:
+- GPU 학습·추론은 Windows의 WSL2 Ubuntu 24.04.5, NVIDIA RTX 3070 Laptop GPU, Python 3.14.8에서 검증했다. PyTorch 2.14.1+cu126, CUDA 12.6 빌드, Triton 3.8.0, Warp 1.18.0+cu12, NumPy 2.5.3, SciPy 1.18.1을 사용했다.
+- IPC Toolkit 1.6.1로 독립 CCD를 수행한다. Windows 쪽 로봇 시뮬레이션·시각화는 Python 3.13.12, MuJoCo 3.3.7, NumPy 2.4.2, SciPy 1.17.1, PyVista 0.47.1 / VTK 9.6.0, Matplotlib 3.10.8, Pillow 10.4.0, FFmpeg 7.0.1을 사용했다.
+- 의존 소스는 로컬 `nedo/`, 체크포인트·데이터·영상 및 로봇 모델 다운로드는 Git 제외 경로에 둔다.
 
-1. **Perceptual Constraint Prioritization**
-   - Particle priority is computed from gaze target, hand target, and sphere
-     contact proximity.
-   - Constraint priority is derived from endpoint particle priorities.
-   - This creates an XPBD analogue of foveated rendering: important simulation
-     regions get more solver work.
+## 원본과 라이선스
 
-2. **Quality-Preserving Adaptive Iteration Budget**
-   - Uniform baseline: all constraints receive 6 XPBD projection passes.
-   - QoS mode:
-     - low-priority constraints: 2 passes
-     - medium-priority constraints: 4 passes
-     - high-priority constraints: 6 passes
-   - Thus gaze/hand/contact regions can retain the same pass count as uniform
-     XPBD, while background regions are cheaper.
-
-3. **Filtered QoS Constraint Batches**
-   - Medium/high-priority extra passes use pre-filtered graph-colored batches.
-   - This avoids launching full batches only to skip work inside the kernel.
-   - The result is a real reduction in high-resolution solver work.
-
-4. **Overhead-Aware Adaptive QoS**
-   - QoS is not always beneficial because priority and batch scheduling have
-     fixed overhead.
-   - Adaptive mode estimates uniform work and QoS work in constraint-pass units.
-   - QoS is activated only when both:
-
-```text
-estimated_savings_ratio >= adaptive_threshold
-saved_constraint_pass_work >= adaptive_min_saved_work
-```
-
-   - This is designed to keep low-resolution cases close to uniform XPBD while
-     preserving QoS speedups at high resolutions.
-
-5. **Quality-Speed Trade-off Metrics**
-   - The benchmark records all/medium/high-priority constraint RMS violation.
-   - Sphere contact penetration is logged.
-   - The generated comparison CSV includes high-priority RMS ratio:
-
-```text
-QoS high-priority RMS / Uniform high-priority RMS
-```
-
-This is the current proxy for evaluating whether perceived or interaction-local
-quality is preserved.
-
-6. **Paper-Oriented Benchmark Pipeline**
-   - Runs uniform vs QoS across resolutions.
-   - Records average, p95, and p99 simulation step time.
-   - Records GPU utilization, memory, temperature, and power.
-   - Generates PNG/PDF figures automatically.
-
-## Current Quantitative Status
-
-Using `outputs/res_bench_20260611_110122_figures/comparison_summary.csv`, the
-current prototype shows a clear high-resolution benefit but overhead at smaller
-resolutions.
-
-| Resolution | Uniform Step | QoS Step | Speedup | Step Reduction | High RMS Ratio |
-|---:|---:|---:|---:|---:|---:|
-| 64 | 23.16 ms | 23.74 ms | 0.98x | -2.5% | 1.10 |
-| 128 | 23.60 ms | 27.68 ms | 0.85x | -17.3% | 0.32 |
-| 256 | 31.80 ms | 35.66 ms | 0.89x | -12.2% | 1.74 |
-| 512 | 29.24 ms | 31.84 ms | 0.92x | -8.9% | 1.07 |
-| 1024 | 77.99 ms | 46.56 ms | 1.68x | 40.3% | 1.10 |
-| 2048 | 276.72 ms | 161.78 ms | 1.71x | 41.5% | 1.07 |
-
-The strongest current claim is:
-
-```text
-At 1024-2048 resolutions, QoS-aware XPBD reduces simulation step time by
-about 40-42% and p99 latency by about 38-41%, while keeping high-priority
-constraint RMS within about 7-10% of uniform XPBD.
-```
-
-This suggests the method is most promising as a high-resolution XPBD scalability
-technique.
-
-## Current Limitations
-
-- QoS overhead dominates at 64-512 resolution.
-- The high-priority RMS metric is only a proxy for perceived quality.
-- The current QoS mask is mostly static after `set_qos_targets()` and
-  `set_sphere_collision()`.
-- Contact priority is based on proximity to the sphere surface, not yet on
-  robust contact manifold or impulse history.
-- There is no user study or perceptual validation yet.
-- There is no direct comparison against advanced solvers such as VBD, MGPBD, or
-  small-step XPBD variants.
-
-## Quick Start
-
-```powershell
-pip install -r requirements_xpbd.txt
-python tests\smoke_topology.py
-python examples\run_cloth.py --width 64 --height 64 --frames 120
-python examples\run_cloth.py --width 64 --height 64 --frames 120 --qos --preview outputs\xpbd_preview.png
-python examples\run_cloth.py --width 64 --height 64 --frames 120 --qos --render-dir outputs\cuts --render-every 20
-python examples\run_cloth.py --width 64 --height 64 --frames 120 --qos --render-dir outputs\priority --render-mode priority
-python examples\run_cloth.py --width 64 --height 64 --frames 120 --run-name bench_64
-python examples\run_cloth.py --width 64 --height 64 --frames 120 --qos --run-name qos_perceived_64
-python examples\run_cloth.py --width 64 --height 64 --frames 120 --qos-mode adaptive --run-name adaptive_64
-```
-
-The first simulation run includes Numba CUDA compilation time. Use
-`--warmup-frames` to exclude compilation, GPU clock ramp, and early simulation
-transients from measured frames.
-
-## Render Cuts
-
-`--render-dir` saves PNG render cuts during the simulation. Render cuts include
-the collision sphere by default; pass `--hide-sphere` to draw the cloth only.
-Use `--render-mode priority` to visualize the QoS priority field used by the
-adaptive solver.
-
-```powershell
-python examples\run_cloth.py --width 64 --height 64 --frames 120 --qos --render-dir outputs\priority --render-mode priority
-```
-
-## Metrics
-
-Each run writes metrics to `outputs/<run-name>/` by default:
-
-- `metrics.csv`: per-frame step, render, total, GPU utilization, memory,
-  temperature, power, CUDA context memory, and quality metrics.
-- `summary.json`: aggregate averages and peaks such as `avg_step_ms`,
-  `avg_total_ms`, `fps_step`, `fps_total`, `p95_step_ms`, `p99_step_ms`,
-  `peak_gpu_memory_used_mb`, and `peak_cuda_context_used_mb`.
-
-Timing interpretation:
-
-- `avg_step_ms`, `fps_step`: pure `sim.step()` XPBD/CUDA simulation timing.
-- `avg_total_ms`, `fps_total`: frame timing including render-cut saving when
-  enabled, excluding metric sampling overhead.
-- `p95_step_ms`, `p99_step_ms`: tail latency for frame-budget analysis.
-
-Quality metrics:
-
-- `all_constraint_rms`
-- `medium_constraint_rms`
-- `high_constraint_rms`
-- `contact_max_penetration`
-- `contact_active_particle_ratio`
-
-The main current quality proxy is high-priority constraint RMS.
-
-## Resolution Benchmark
-
-Run uniform, QoS, and adaptive QoS modes across resolutions:
-
-```powershell
-.\scripts\run_resolution_benchmark.ps1 -Frames 500
-```
-
-By default this runs:
-
-```text
-64, 128, 256, 512, 1024, 2048
-```
-
-Outputs:
-
-```text
-outputs/<run_prefix>_aggregate.csv
-outputs/<run_prefix>_figures/comparison_summary.csv
-outputs/<run_prefix>_figures/figure_step_time.png/.pdf
-outputs/<run_prefix>_figures/figure_fps.png/.pdf
-outputs/<run_prefix>_figures/figure_speedup.png/.pdf
-outputs/<run_prefix>_figures/figure_quality_tradeoff.png/.pdf
-outputs/<run_prefix>_figures/figure_tail_latency.png/.pdf
-outputs/<run_prefix>_figures/figure_gpu_metrics.png/.pdf
-```
-
-Useful options:
-
-```powershell
-.\scripts\run_resolution_benchmark.ps1 -Frames 120 -Sizes "64,128"
-.\scripts\run_resolution_benchmark.ps1 -Frames 500 -WarmupFrames 20
-.\scripts\run_resolution_benchmark.ps1 -Frames 120 -QoSOnly
-.\scripts\run_resolution_benchmark.ps1 -Frames 120 -UniformOnly
-.\scripts\run_resolution_benchmark.ps1 -Frames 120 -AdaptiveOnly
-.\scripts\run_resolution_benchmark.ps1 -Frames 120 -AdaptiveThreshold 0.2 -AdaptiveMinSavedWork 1000000
-.\scripts\run_resolution_benchmark.ps1 -Frames 120 -SkipAnalysis
-```
-
-## Main API
-
-```python
-from xpbd_cuda import QoSConfig, XPBDClothSimulator, XPBDMaterial
-
-sim = XPBDClothSimulator(
-    64,
-    64,
-    material=XPBDMaterial(stretch_compliance=1e-7),
-    qos=QoSConfig(enabled=True),
-)
-sim.set_qos_targets(gaze_point=(1.0, 1.0, 1.0), hand_point=(1.0, 0.5, 1.0))
-sim.set_sphere_collision(center=(1.0, 0.55, 1.0), radius=0.35, enabled=True)
-sim.step()
-
-positions = sim.get_positions()
-quality = sim.compute_quality_metrics(positions)
-```
-
-## Research Roadmap
-
-High-priority next steps:
-
-1. Add overhead-aware switching so QoS is disabled or simplified at low
-   resolutions. Initial adaptive mode is implemented; it now needs full
-   benchmark validation.
-2. Tune QoS budgets to keep high-priority RMS ratio under 1.05 at 1024-2048.
-3. Replace static QoS masks with dynamic gaze/hand/contact updates.
-4. Add contact-history-aware priority from actual collision response.
-5. Compare against stronger baselines such as small-step XPBD, VBD, and MGPBD.
-6. Add visual/perceptual validation, ideally with XR interaction tasks.
-
-## Target Venues
-
-Current best-fit framing:
-
-```text
-QoS-aware XPBD scheduling for high-resolution cloth simulation.
-```
-
-Recommended venue direction:
-
-- Primary: Computer Graphics Forum
-- Stretch with XR/perceptual validation: IEEE TVCG
-- Safer graphics systems target: Computers & Graphics
-- Ambitious only with stronger solver novelty: ACM TOG
+- [NeDO 원본 저장소](https://github.com/zhojyu/nedo)를 외부 의존성으로 사용한다. 실험 기준은 `df8f8945dabcc45cb35e5b664cddb71f00b40c61`이며, 원본 코드의 라이선스는 [Apache License 2.0](https://github.com/zhojyu/nedo/blob/df8f8945dabcc45cb35e5b664cddb71f00b40c61/LICENSE)이다. 원본 소스와 체크포인트는 이 저장소의 커밋에서 제외한다.
+- Franka Panda 모델은 [MuJoCo Menagerie](https://github.com/google-deepmind/mujoco_menagerie/tree/526cc497b73413ecd990200b926be9357c6e6b26/franka_emika_panda)의 [Apache License 2.0 자산](https://github.com/google-deepmind/mujoco_menagerie/blob/526cc497b73413ecd990200b926be9357c6e6b26/franka_emika_panda/LICENSE)이다.
