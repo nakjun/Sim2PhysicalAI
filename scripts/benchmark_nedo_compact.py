@@ -72,10 +72,16 @@ def make_case(name, entries, handoff_only=False, retry_grasps=False, adaptive_sc
     return sim, geometry
 
 
-def timing(sim, methods, repeats, capture, recovery):
-    for network, count, dat in methods.values():
-        options = recovery if network is not None and dat else {}
-        sim.run(network, count, dat=dat, capture_update=capture, **options)
+def timing(sim, methods, repeats, capture, recovery, warmup_frames=None):
+    controls = sim.controls
+    try:
+        if warmup_frames is not None:
+            sim.controls = controls[:warmup_frames]
+        for network, count, dat in methods.values():
+            options = recovery if network is not None and dat else {}
+            sim.run(network, count, dat=dat, capture_update=capture, **options)
+    finally:
+        sim.controls = controls
     measures = {label: [] for label in methods}
     labels = list(methods)
     for repeat in range(repeats):

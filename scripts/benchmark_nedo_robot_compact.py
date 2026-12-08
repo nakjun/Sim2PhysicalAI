@@ -88,7 +88,7 @@ def audit_solver_updates(rows, rest, faces, edges):
     return {"accepted_paths_checked": len(rows), "unsafe_accepted_paths": unsafe, "dat_truncations_over_0_01_mm": truncated}
 
 
-def measure(scene, output, checkpoint, repeats, stride, audit_iterations=False):
+def measure(scene, output, checkpoint, repeats, stride, audit_iterations=False, baseline=None, warmup_frames=None):
     torch.set_num_threads(1)
     torch.set_float32_matmul_precision("high")
     ipc.set_logger_level(ipc.LoggerLevel.error)
@@ -113,9 +113,21 @@ def measure(scene, output, checkpoint, repeats, stride, audit_iterations=False):
     compact = load_optimizer(checkpoint)
     if compact.physical_iterations != 5:
         raise ValueError("Expected a compact checkpoint trained for five updates")
-    methods = {"teacher10": (None, 10), "compact5": (compact, 5)}
-    for network, iterations in methods.values():
-        sim.run(network, iterations, capture_update=True)
+    methods = {"teacher10": (None, 10)}
+    if baseline is not None:
+        previous = load_optimizer(baseline)
+        if previous.physical_iterations != 5:
+            raise ValueError("Expected a baseline trained for five updates")
+        methods["baseline5"] = (previous, 5)
+    methods["compact5"] = (compact, 5)
+    controls = sim.controls
+    try:
+        if warmup_frames is not None:
+            sim.controls = controls[:warmup_frames]
+        for network, iterations in methods.values():
+            sim.run(network, iterations, capture_update=True)
+    finally:
+        sim.controls = controls
     samples = {label: [] for label in methods}
     order = list(methods)
     for index in range(repeats):
@@ -127,11 +139,13 @@ def measure(scene, output, checkpoint, repeats, stride, audit_iterations=False):
     arrays = {"time_s": time, "rest": rest, "faces": faces, "qpos": robot["qpos"], "grip_ids": grip,
               "active_arm": robot["active_arm"]}
     report = {"gpu": torch.cuda.get_device_name(), "vertices": len(rest), "physics_steps": len(time) - 1,
-              "repeats": repeats,
+              "repeats": repeats, "warmup_frames": warmup_frames,
               "robot_motion_sha256": sha256((scene / "robot_motion.npz").read_bytes()).hexdigest(),
               "checkpoint_sha256": sha256(checkpoint.read_bytes()).hexdigest(),
               "robot_tracking_peak_mm": fixture["tracking_peak_mm"],
               "methods": {}}
+    if baseline is not None:
+        report["baseline_checkpoint_sha256"] = sha256(baseline.read_bytes()).hexdigest()
     if garment:
         report.update({"reference": "VTO T-shirt quarter fold", "garment": source, "robot_contacts": fixture["contacts"]})
     else:
@@ -192,14 +206,17 @@ def main():
     parser.add_argument("--scene", type=Path, default=ROBOT)
     parser.add_argument("--output", type=Path, default=OUTPUT)
     parser.add_argument("--checkpoint", type=Path, default=COMPACT / "startup-stability" / "trained5" / "student.pt")
+    parser.add_argument("--baseline", type=Path, help="Add a five-update baseline checkpoint to the report")
     parser.add_argument("--repeats", type=int, default=3)
+    parser.add_argument("--warmup-frames", type=int)
     parser.add_argument("--guide-stride", type=int, default=4)
     parser.add_argument("--audit-iterations", action="store_true")
     args = parser.parse_args()
-    if args.repeats < 1 or args.guide_stride < 2:
+    if args.repeats < 1 or args.guide_stride < 2 or (args.warmup_frames is not None and args.warmup_frames < 1):
         parser.error("Use positive repeats and guide stride of at least two")
     args.output.mkdir(parents=True, exist_ok=True)
-    measure(args.scene, args.output, args.checkpoint, args.repeats, args.guide_stride, args.audit_iterations)
+    measure(args.scene, args.output, args.checkpoint, args.repeats, args.guide_stride, args.audit_iterations,
+            args.baseline, args.warmup_frames)
 
 
 if __name__ == "__main__":

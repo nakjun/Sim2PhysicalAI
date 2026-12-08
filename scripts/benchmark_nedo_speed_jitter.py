@@ -10,10 +10,11 @@ import numpy as np
 import torch
 
 from analyze_nedo_jitter import high_pass, rest_area_weights, rms
-from benchmark_nedo_compact import HOLDOUT, PUBLIC, PUBLIC_TEST, make_case, timing
+from benchmark_nedo_compact import HOLDOUT, PUBLIC, PUBLIC_TEST, make_case, rollout_quality, timing
+from check_nedo_fold import ipc
 from nedo_compact import OUTPUT, load_optimizer
 from run_nedo_fold import WEIGHTS
-from run_nedo_robot_four_layer import write_json
+from run_nedo_robot_four_layer import audit_reference, write_json
 from train_nedo_startup import capture_rollout
 
 
@@ -26,12 +27,15 @@ SETTLE_EXCLUSION_S = .05
 END_TRIM_S = .02
 
 
-def configuration(dataset, previous, checkpoint):
-    weights = {"teacher10": WEIGHTS, "compact6": previous, "compact5": checkpoint}
-    models = {"teacher10": (None, 10, True), "compact6": (load_optimizer(previous), 6, True),
+def configuration(dataset, previous, checkpoint, baseline_five=False):
+    label, count = ("baseline5", 5) if baseline_five else ("compact6", 6)
+    weights = {"teacher10": WEIGHTS, label: previous, "compact5": checkpoint}
+    models = {"teacher10": (None, 10, True), label: (load_optimizer(previous), count, True),
               "compact5": (load_optimizer(checkpoint), 5, True)}
     if models["compact5"][0].physical_iterations != 5:
         raise ValueError("Expected the checkpoint trained for five iterations")
+    if baseline_five and models[label][0].physical_iterations != 5:
+        raise ValueError("Expected a baseline checkpoint trained for five iterations")
     entries = {row["name"]: row for row in json.loads(dataset.read_text(encoding="utf-8"))["episodes"]
                if row.get("eligible")}
     metadata = {"gpu": torch.cuda.get_device_name(), "pytorch": str(torch.__version__), "cuda_build": torch.version.cuda,
@@ -46,11 +50,11 @@ def configuration(dataset, previous, checkpoint):
     return models, entries, metadata
 
 
-def measure_latency(models, entries, metadata, output, repeats):
-    report = metadata | {"repeats": repeats, "cases": {}}
+def measure_latency(models, entries, metadata, output, repeats, warmup_frames=None):
+    report = metadata | {"repeats": repeats, "warmup_frames": warmup_frames, "cases": {}}
     for case in CASES:
         sim, geometry = make_case(case, entries)
-        measurements = timing(sim, models, repeats, capture=True, recovery={})
+        measurements = timing(sim, models, repeats, capture=True, recovery={}, warmup_frames=warmup_frames)
         report["cases"][case] = {"vertices": len(sim.rest), "steps": len(geometry["time_s"]) - 1,
                                  "methods": measurements}
         write_json(output / "timing.json", report)
@@ -119,7 +123,11 @@ def summarize(runs):
     return {"median": float(np.median(runs)), "min": float(min(runs)), "max": float(max(runs))}
 
 
-def measure_jitter(models, entries, metadata, output, repeats):
+def measure_jitter(models, entries, metadata, output, repeats, audit_once=False):
+    if audit_once:
+        from benchmark_nedo_robot_compact import audit_solver_updates
+
+        ipc.set_logger_level(ipc.LoggerLevel.error)
     report = metadata | {"repeats": repeats, "cutoffs_hz": CUTOFFS_HZ, "pin_margin_s": PIN_MARGIN_S, "cases": {}}
     for case in CASES:
         sim, geometry = make_case(case, entries)
@@ -131,17 +139,31 @@ def measure_jitter(models, entries, metadata, output, repeats):
         bounds, windows = evaluation_windows(geometry)
         weights = stable_free_area(sim.rest, sim.faces, sim.masks, round(PIN_MARGIN_S * sample_hz))
         trials = {label: [] for label in models}
-        for _ in range(repeats):
+        for repeat in range(repeats):
             for label, (model, iterations, _) in models.items():
-                positions = capture_rollout(sim, model, iterations, capture_update=True)
+                audit = audit_once and repeat == 0 and label == "compact5"
+                if audit:
+                    _, (positions, trace) = sim.run(model, iterations, trace=True, capture_update=True)
+                else:
+                    positions = capture_rollout(sim, model, iterations, capture_update=True)
                 if label == "teacher10":
                     reference = positions
-                trials[label].append(quality_metrics(positions, reference, sim, geometry, windows, weights, sample_hz))
+                row = quality_metrics(positions, reference, sim, geometry, windows, weights, sample_hz)
+                if "guide_reference" in geometry:
+                    row["final_stack_match_ratio"] = rollout_quality(sim, geometry, positions, reference)["final_stack"]["match_ratio"]
+                trials[label].append(row)
+                if audit:
+                    rest, faces, edges = sim.rest.astype(np.float64), sim.faces, sim.edges
+                    paths = audit_reference(positions.astype(np.float64), rest, faces, edges)
+                    accepted = audit_solver_updates(trace, rest, faces, edges)
+                    del trace
         methods = {label: summarize(rows) | {"runs": rows} for label, rows in trials.items()}
         report["cases"][case] = {"sample_hz": float(sample_hz), "windows_s": bounds,
                                  "window_frames": {key: int(v.sum()) for key, v in windows.items()},
                                  "free_vertex_count_min": int((weights > 0).sum(axis=1).min()),
                                  "free_vertex_count_max": int((weights > 0).sum(axis=1).max()), "methods": methods}
+        if audit_once:
+            report["cases"][case]["candidate_ipc"] = paths | accepted
         write_json(output / "jitter.json", report)
         print(case, {label: round(row["by_cutoff_hz"]["20"]["manipulation"]["rms_mm"]["median"], 4)
                      for label, row in methods.items()}, flush=True)
@@ -151,22 +173,27 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("phase", choices=("timing", "jitter"))
     parser.add_argument("--dataset", type=Path, default=PUBLIC / "dataset.json")
-    parser.add_argument("--previous", type=Path, default=OUTPUT / "width48" / "student.pt")
+    parser.add_argument("--previous", type=Path)
+    parser.add_argument("--baseline-five", action="store_true", help="Compare the v0.10 five-update model instead of compact6")
     parser.add_argument("--checkpoint", type=Path, default=OUTPUT / "startup-stability" / "trained5" / "student.pt")
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
     parser.add_argument("--repeats", type=int)
+    parser.add_argument("--warmup-frames", type=int)
+    parser.add_argument("--audit-once", action="store_true", help="Independently audit one candidate trace per case")
     args = parser.parse_args()
     repeats = args.repeats if args.repeats is not None else (5 if args.phase == "timing" else 3)
-    if repeats < 1:
+    if repeats < 1 or (args.warmup_frames is not None and args.warmup_frames < 1):
         parser.error("The repeat count must be positive")
     torch.set_num_threads(1)
     torch.set_float32_matmul_precision("high")
     args.output.mkdir(parents=True, exist_ok=True)
-    models, entries, metadata = configuration(args.dataset, args.previous, args.checkpoint)
+    previous = args.previous or (OUTPUT / "startup-stability" / "trained5" / "student.pt" if args.baseline_five
+                                 else OUTPUT / "width48" / "student.pt")
+    models, entries, metadata = configuration(args.dataset, previous, args.checkpoint, args.baseline_five)
     if args.phase == "timing":
-        measure_latency(models, entries, metadata, args.output, repeats)
+        measure_latency(models, entries, metadata, args.output, repeats, args.warmup_frames)
     else:
-        measure_jitter(models, entries, metadata, args.output, repeats)
+        measure_jitter(models, entries, metadata, args.output, repeats, args.audit_once)
 
 
 if __name__ == "__main__":

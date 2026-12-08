@@ -28,7 +28,7 @@ def residual_backward(forward, proxy):
     return forward.detach() + (proxy - proxy.detach())
 
 
-def window_loss(sim, model, reference, start, horizon, seed=None):
+def window_loss(sim, model, reference, start, horizon, seed=None, sequence_loss=None):
     from nedo.state import History, State
 
     solver = sim.solver
@@ -45,8 +45,9 @@ def window_loss(sim, model, reference, start, horizon, seed=None):
         history = model.initial_history(pos[None])
     else:
         pos, vel, history = seed
-    minimum = log(model.minimum_step_m)
+    minimum = log(model.minimum_step_m) if model.minimum_step_m else None
     terms = []
+    positions = [pos] if sequence_loss is not None else None
     for frame in range(start + 1, start + horizon + 1):
         fixed, ids, control = sim.controls[frame - 1]
         solver.model.pinned.copy_(fixed)
@@ -60,7 +61,9 @@ def window_loss(sim, model, reference, start, horizon, seed=None):
             state.candidate = candidate.detach()
             inputs = solver.network_inputs(state, state.candidate)
             differentiable = inputs | {"history": history, "pinned": fixed}
-            update, proposed_history = lift_step_scale(*model(**differentiable), minimum)
+            update, proposed_history = model(**differentiable)
+            if minimum is not None:
+                update, proposed_history = lift_step_scale(update, proposed_history, minimum)
             scale = proposed_history.log_scale.clamp_max(solver.max_log_scale)
             limited = update * (scale - proposed_history.log_scale).exp()
             trial = solver.constrain(candidate + limited[0], control)
@@ -86,7 +89,12 @@ def window_loss(sim, model, reference, start, horizon, seed=None):
         terms.append(position + .65 * stretch + 2 * tail + .35 * acceleration_loss)
         vel = displacement / dt
         pos = candidate
-    return torch.stack(terms).mean()
+        if positions is not None:
+            positions.append(pos)
+    base = torch.stack(terms).mean()
+    if positions is None:
+        return base
+    return base + sequence_loss(torch.stack(positions), reference[start:start + horizon + 1])
 
 
 def capture_rollout(sim, model, iterations, *, seconds=None, capture_update=False):
