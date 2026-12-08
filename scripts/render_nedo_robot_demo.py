@@ -12,7 +12,7 @@ import pyvista as pv
 
 from analyze_nedo_jitter import high_pass, rest_area_weights, rms, rms_over_space
 from render_nedo_student_comparisons import font
-from run_nedo_robot_demo import OUTPUT, load_mujoco, to_world
+from run_nedo_robot_demo import OUTPUT, PROJECT_NAME, load_mujoco, to_world
 
 
 METHODS = {"fixed10": "GT / NeDO 10 iterations", "warm6": "PRED / Student + NeDO 5 iterations"}
@@ -170,7 +170,7 @@ def render(output, geometry, motion, cloth, audit, rmse, payload, frames, intera
         plotter.subplot(0, 0)
         plotter.add_slider_widget(lambda val: set_frame(round(val * 300)), [0, time[-1]], value=0,
                                   title="Simulation time (s)", pointa=(0.09, 0.08), pointb=(0.85, 0.08))
-        plotter.show()
+        plotter.show(title=PROJECT_NAME)
         return
 
     n = cloth["fixed10"]["positions"].shape[1]
@@ -178,7 +178,8 @@ def render(output, geometry, motion, cloth, audit, rmse, payload, frames, intera
     requested = np.unique(np.linspace(0, len(time)-1, frames, dtype=int)).tolist()
     ffmpeg = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "rawvideo", "-pixel_format", "rgb24",
               "-video_size", f"{W}x{H}", "-framerate", str(FPS), "-i", "-", "-an", "-c:v", "libx264", "-preset", "fast",
-              "-crf", "18", "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(output / "robot_demo.tmp.mp4")]
+              "-crf", "18", "-pix_fmt", "yuv420p", "-metadata", f"title={PROJECT_NAME}",
+              "-movflags", "+faststart", str(output / "robot_demo.tmp.mp4")]
     t_error = 1000 * np.linalg.norm(motion["actual_tcp_world_m"] - motion["desired_tcp_world_m"], axis=2)
     try:
         with subprocess.Popen(ffmpeg, stdin=subprocess.PIPE) as encoder:
@@ -187,8 +188,8 @@ def render(output, geometry, motion, cloth, audit, rmse, payload, frames, intera
                 picture = Image.new("RGB", (W, H), BG)
                 picture.paste(Image.fromarray(plotter.screenshot()).convert("RGB"), (0, 120))
                 draw = ImageDraw.Draw(picture)
-                draw.text((40, 25), "Dual-arm cloth manipulation", font=title, fill=INK)
-                draw.text((42, 76), f"MuJoCo Franka Panda x2  /  {n:,} cloth vertices  /  simulated TCP drives NeDO",
+                draw.text((40, 25), PROJECT_NAME, font=title, fill=INK)
+                draw.text((42, 76), f"Dual-arm cloth manipulation  /  MuJoCo + NeDO  /  {n:,} vertices",
                           font=body, fill=MUTED)
                 draw.text((1399, 37), f"{time[k]:.3f} / {time[-1]:.3f} s", font=label, fill=INK, anchor="ra")
                 draw.line((40, 111, 1400, 111), fill=LINE, width=2)

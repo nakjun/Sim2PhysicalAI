@@ -13,6 +13,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "outputs" / "nedo-robot-demo"
 DATA = ROOT / "outputs" / "nedo-acceleration" / "dense-holdout"
+PROJECT_NAME = "Sim2PhysicalAI"
 CASE = "split_reopen_33"
 ARMS = ("A", "B")
 CLOTH_Z = 0.760
@@ -40,7 +41,7 @@ def load_mujoco():
 
 def build_scene(asset, output):
     root = ET.parse(asset / "panda.xml").getroot()
-    root.set("model", "dual Panda cloth workcell")
+    root.set("model", PROJECT_NAME)
     root.find("compiler").set("meshdir", (asset / "assets").resolve().as_posix())
     root.find("option").set("timestep", str(ROBOT_DT))
     root.find("option").set("gravity", "0 0 -9.81")

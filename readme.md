@@ -1,6 +1,11 @@
-# NeDO 천 시뮬레이션 가속 실험
+# Sim2PhysicalAI
 
-- NeDO를 교사로 사용해 자기충돌 보정을 유지하면서 어려운 천 조작의 스텝 지연시간 p95를 20% 줄이는 연구 프로토타입이다.
+**천 시뮬레이션에서 양팔 로봇 조작까지.**
+
+![MuJoCo의 양팔 로봇이 천을 조작하는 Sim2PhysicalAI 데모. 왼쪽은 NeDO GT, 오른쪽은 Student 예측.](docs/assets/sim2physicalai-demo.webp)
+
+- NeDO 지식 증류와 양팔 로봇 시뮬레이션을 연결한 천 조작 연구 프로젝트다. 자기충돌 보정을 유지하면서 스텝 지연시간 p95를 20% 줄이는 것이 목표다.
+- **양팔 데모 실측** · 1,089정점 · 천 솔버 스텝 p95 33.8% 감소 · 자기교차 0건.
 - 기존 XPBD 프로젝트 설명은 [QoS-Aware CUDA XPBD 문서](docs/xpbd-readme.md)에 있다.
 
 ## 1. 데이터셋 생성
