@@ -100,9 +100,9 @@ def write_trace(sim, geometry, destination, snapshots):
     pinned = sim.masks[0] if (sim.masks == sim.masks[0]).all() else sim.masks
     np.savez(destination / "fold_trajectory.npz", positions=poses, rest=sim.rest, edges=sim.edges, faces=sim.faces,
              time_s=geometry["time_s"], pinned=pinned, grip=geometry["grip"], base=geometry["base"])
-    np.savez(destination / "fold_dat_trace.npz", frame=np.asarray(frames, dtype=np.int32),
-             iteration=np.asarray(iterations, dtype=np.int16), current=np.stack(current),
-             raw_proposal=np.stack(raw), proposed=np.stack(proposed), accepted=np.stack(accepted))
+    np.savez_compressed(destination / "fold_dat_trace.npz", frame=np.asarray(frames, dtype=np.int32),
+                        iteration=np.asarray(iterations, dtype=np.int16), current=np.stack(current),
+                        raw_proposal=np.stack(raw), proposed=np.stack(proposed), accepted=np.stack(accepted))
 
 
 def audit(folder, *, reuse=False):
@@ -118,6 +118,22 @@ def audit(folder, *, reuse=False):
         "unsafe_pre_dat": len(item["unsafe_scale_limited_proposal_traces"]),
         "dat_truncated_trials_over_0_01_mm": item["dat_truncated_trials_over_0_01_mm"],
     }
+
+
+def startup_quality(sim, positions, teacher, dt, seconds=.3334):
+    n = min(len(positions), int(seconds / dt) + 1)
+    p, y = positions[:n], teacher[:n]
+    free = ~sim.masks[:n]
+    edge_a, edge_b = sim.edges.T
+    edge_len = np.linalg.norm(p[:, edge_a] - p[:, edge_b], axis=-1)
+    rest_len = np.linalg.norm(sim.rest[edge_a] - sim.rest[edge_b], axis=-1)
+    accel = np.linalg.norm(np.diff(p, n=2, axis=0), axis=-1)[free[2:]] / dt**2
+    moves = np.linalg.norm(np.diff(p, axis=0), axis=-1)[free[1:]] * 1000
+    diff = np.linalg.norm(p - y, axis=-1)[free] * 1000
+    return {"free_rmse_mm": float(np.sqrt(np.mean(diff**2))), "edge_peak_ratio": float((edge_len / rest_len).max()),
+            "edge_extension_p99_mm": float(np.quantile((edge_len - rest_len) * 1000, .99)),
+            "free_peak_step_mm": float(moves.max()), "free_acceleration_p99_m_s2": float(np.quantile(accel, .99)),
+            "free_peak_acceleration_m_s2": float(accel.max())}
 
 
 def rollout_quality(sim, geometry, poses, reference):
@@ -136,6 +152,9 @@ def rollout_quality(sim, geometry, poses, reference):
         metrics["active_grip_frames_over_tolerance"] = misses.tolist()
     if "guide_reference" in geometry:
         metrics["final_stack"] = layer_check(sim.rest, sim.faces, geometry["guide_reference"][-1], poses[-1], True)
+    dt = float(geometry["time_s"][1] - geometry["time_s"][0])
+    metrics["startup"] = {label: startup_quality(sim, poses, reference, dt, seconds)
+                          for label, seconds in (("first_333_ms", .3334), ("first_833_ms", .8334))}
     return metrics
 
 
@@ -207,7 +226,7 @@ def main():
     parser.add_argument("--checkpoint", type=Path, default=OUTPUT / "width48" / "student.pt")
     parser.add_argument("--output", type=Path, default=OUTPUT / "benchmark48")
     parser.add_argument("--dataset", type=Path, default=PUBLIC / "dataset.json")
-    parser.add_argument("--iterations", type=int, nargs="+", default=[4, 6, 8])
+    parser.add_argument("--iterations", type=int, nargs="+")
     parser.add_argument("--repeats", type=int, default=5)
     parser.add_argument("--workers", type=int, default=2)
     parser.add_argument("--eager-update", action="store_true")
@@ -223,7 +242,7 @@ def main():
     parser.add_argument("--extra-fold-validation", action="store_true", help="Add the other Codim fold axis to validation")
     parser.add_argument("--alternate-checkpoint", type=Path, help="Compare a second candidate on validation cases")
     args = parser.parse_args()
-    if min(*args.iterations, args.repeats, args.workers) < 1:
+    if min(*(args.iterations or []), args.repeats, args.workers) < 1:
         parser.error("Iteration, repeat, and worker counts must be positive")
     if args.handoff_only and not args.guard_commit:
         parser.error("--handoff-only requires --guard-commit")
@@ -241,6 +260,8 @@ def main():
     torch.set_num_threads(1)
     torch.set_float32_matmul_precision("high")
     model = load_optimizer(args.checkpoint)
+    if args.iterations is None:
+        args.iterations = [model.physical_iterations] if model.physical_iterations is not None else [4, 6, 8]
     methods = {"teacher10": (None, 10, True)}
     candidates = {}
     if args.phase == "validation":

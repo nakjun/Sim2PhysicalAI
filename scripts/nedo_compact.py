@@ -1,6 +1,6 @@
 """Run the native NeDO recurrence with replaceable neural optimizer weights."""
 
-from math import exp
+from math import exp, log
 from pathlib import Path
 from time import perf_counter
 from types import SimpleNamespace
@@ -23,15 +23,35 @@ def load_optimizer(checkpoint, device="cuda"):
     state = torch.load(checkpoint, weights_only=True, map_location=device)
     network = LearnedOptimizer(**state["config"]).to(device).eval()
     network.load_state_dict(state["network"])
+    minimum = float(state.get("minimum_step_m", 0.0))
+    if not 0 <= minimum <= .0015:
+        raise ValueError("The step floor must be within the compact solver's 1.5 mm budget")
+    network.minimum_step_m = minimum
+    network.physical_iterations = state.get("physical_iterations")
     return network
+
+
+def lift_step_scale(update, history, minimum_log_scale):
+    from nedo.state import History
+
+    scale = history.log_scale.clamp_min(minimum_log_scale)
+    update = update * (scale - history.log_scale).exp()
+    return update, History(history.last_gradient, update, scale)
 
 
 class CapturedUpdate:
     """Capture fixed-mesh neural operations while leaving the solver state dynamic."""
 
-    def __init__(self, optimizer):
+    def __init__(self, optimizer, minimum_log_scale=None):
         self.optimizer = optimizer
+        self.minimum_log_scale = minimum_log_scale
         self.graph = None
+
+    def evaluate(self, inputs):
+        update, history = self.optimizer(**inputs)
+        if self.minimum_log_scale is not None:
+            return lift_step_scale(update, history, self.minimum_log_scale)
+        return update, history
 
     def __call__(self, inputs):
         from nedo.state import History
@@ -48,11 +68,11 @@ class CapturedUpdate:
             warmup.wait_stream(stream)
             with torch.cuda.stream(warmup):
                 for _ in range(3):
-                    self.optimizer(**fixed)
+                    self.evaluate(fixed)
             stream.wait_stream(warmup)
             self.graph = torch.cuda.CUDAGraph()
             with torch.cuda.graph(self.graph):
-                self.result = self.optimizer(**fixed)
+                self.result = self.evaluate(fixed)
         else:
             for dst, value in zip(self.buffers, values):
                 dst.copy_(value)
@@ -174,11 +194,19 @@ class IterativeCloth:
         solver.network = self.initial_network if network is None else network
         solver.network_update = self.native_update
         solver.detect = self.native_detect
+        minimum = getattr(solver.network, "minimum_step_m", 0.0)
+        minimum_log_scale = log(minimum) if minimum else None
         if capture_update:
             model = solver.network
-            if model not in self.captured:
-                self.captured[model] = CapturedUpdate(solver.inference_network())
-            solver.network_update = self.captured[model]
+            key = (model, minimum_log_scale)
+            if key not in self.captured:
+                self.captured[key] = CapturedUpdate(solver.inference_network(), minimum_log_scale)
+            solver.network_update = self.captured[key]
+        elif minimum_log_scale is not None:
+            def update_with_floor(inputs):
+                return lift_step_scale(*self.native_update(inputs), minimum_log_scale)
+
+            solver.network_update = update_with_floor
         solver.dat = self.dat if dat else None
         solver.trace_enabled = trace
         solver.observe_projection = False

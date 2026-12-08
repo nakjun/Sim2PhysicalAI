@@ -118,6 +118,8 @@ def render_compact_public(summary_path, baseline_path, dataset):
     previous = baseline["selected_method"]
     if result.get("screened_commit") or result.get("local_recovery"):
         titles = "Compact / Baseline", "Compact / Contact recovery"
+    elif selected == "compact5":
+        titles = "Compact / Baseline", "Compact / Five updates"
     else:
         titles = "Compact / Before contact training", "Compact / After contact training"
     labels = (("gt", "GT / NeDO 10 + DAT"), ("before", titles[0]), ("after", titles[1]))
