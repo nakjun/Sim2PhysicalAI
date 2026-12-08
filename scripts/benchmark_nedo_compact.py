@@ -20,9 +20,11 @@ from train_nedo_endtoend import Episode, ROOT
 
 
 VALIDATION = ("r13_g04", "codim-sheet-offset")
+CONTACT_VALIDATION = "codim-sheet-cross"
 HOLDOUT = ("diagonal_slide", "delayed_twist", "reopen_refold")
 PUBLIC_TEST = ("diffcloth-flag-cross", "diffcloth-flag-offset")
 SAFETY = ("pose_intersections_frames", "unsafe_accepted_iteration_traces", "unsafe_committed_frame_segments")
+GRIP_TOLERANCE_MM = .02
 
 
 def make_case(name, entries, handoff_only=False):
@@ -38,7 +40,7 @@ def make_case(name, entries, handoff_only=False):
         geometry = {"time_s": np.arange(len(targets)) * original.dt, "grip": original.grip.numpy(),
                     "active_grasp": np.broadcast_to(original.grip.numpy(), targets.shape[:2]),
                     "base": rest[:, 0] <= 0, "spec": SUITE[name]}
-        return sim, geometry, original
+        return sim, geometry
     entry = entries[name]
     episode = Episode(entry, "cpu")
     raw = archive(ROOT / entry["path"])
@@ -57,7 +59,9 @@ def make_case(name, entries, handoff_only=False):
         geometry["phase"] = raw["phase"]
         geometry["phase_names"] = raw["phase_names"]
         geometry["active_grasp"] = grasp_mask(raw)
-    return sim, geometry, None
+    elif geometry["grip"].any():
+        geometry["active_grasp"] = geometry["grip"] & sim.masks
+    return sim, geometry
 
 
 def timing(sim, methods, repeats, capture, guard=False):
@@ -66,7 +70,10 @@ def timing(sim, methods, repeats, capture, guard=False):
     measures = {label: [] for label in methods}
     labels = list(methods)
     for repeat in range(repeats):
-        order = labels if repeat % 2 == 0 else labels[::-1]
+        offset = repeat % len(labels)
+        order = labels[offset:] + labels[:offset]
+        if (repeat // len(labels)) % 2:
+            order.reverse()
         for label in order:
             network, count, dat = methods[label]
             times, _ = sim.run(network, count, dat=dat, capture_update=capture,
@@ -94,14 +101,15 @@ def audit(folder):
     check(folder, label_candidates=False)
     item = json.loads((folder / "fold_ccd_summary.json").read_text(encoding="utf-8"))
     return {key: len(item[key]) for key in SAFETY} | {
+        "unsafe_frame_indices": item["unsafe_committed_frame_segments"],
         "unsafe_raw": len(item["unsafe_raw_proposal_traces"]),
         "unsafe_pre_dat": len(item["unsafe_scale_limited_proposal_traces"]),
         "dat_truncated_trials_over_0_01_mm": item["dat_truncated_trials_over_0_01_mm"],
     }
 
 
-def evaluate_case(name, entries, methods, destination, repeats, capture, workers, guard=False, handoff_only=False):
-    sim, geometry, original = make_case(name, entries, handoff_only)
+def record_case(name, entries, methods, destination, repeats, capture, guard=False, handoff_only=False):
+    sim, geometry = make_case(name, entries, handoff_only)
     destination.mkdir(parents=True, exist_ok=True)
     timers = timing(sim, methods, repeats, capture, guard)
     write_json(destination / "timing.json", timers)
@@ -128,32 +136,36 @@ def evaluate_case(name, entries, methods, destination, repeats, capture, workers
                    "shape_rmse_final_mm": float(free_rmse[-1]), "final_pin_error_mm": float(pin_error.max(initial=0) * 1000)}
         if "active_grasp" in geometry:
             grasp = geometry["active_grasp"]
-            errors = np.linalg.norm(poses[grasp] - sim.targets[grasp], axis=1) * 1000
+            active_errors = np.linalg.norm(poses - sim.targets, axis=2) * 1000
+            errors = active_errors[grasp]
             metrics["active_grip_error_peak_mm"] = float(errors.max(initial=0))
             metrics["active_grip_error_p95_mm"] = float(np.quantile(errors, .95)) if len(errors) else 0.0
+            misses = np.flatnonzero(np.any((active_errors > GRIP_TOLERANCE_MM) & grasp, axis=1))
+            metrics["active_grip_frames_over_tolerance"] = misses.tolist()
         if "guide_reference" in geometry:
             metrics["final_stack"] = layer_check(sim.rest, sim.faces, geometry["guide_reference"][-1], poses[-1], True)
         results[label] = metrics
         del trace, poses
-    if workers == 1:
-        audits = [audit(folder) for folder in path_by_label.values()]
-    else:
-        from multiprocessing import get_context
+    return geometry, path_by_label, results
 
-        # Spawn keeps GPU solver state out of the independent CPU audit workers.
-        with ProcessPoolExecutor(max_workers=workers, mp_context=get_context("spawn")) as pool:
-            audits = list(pool.map(audit, path_by_label.values()))
-    for label, record in zip(path_by_label, audits):
+
+def grade_case(name, geometry, paths, results, audits):
+    for label, record in zip(paths, audits):
         results[label]["ccd"] = record
+        if "phase_names" in geometry:
+            kinds = geometry["phase_names"][geometry["phase"][record["unsafe_frame_indices"]]]
+            names, counts = np.unique(kinds, return_counts=True)
+            record["unsafe_frame_phases"] = dict(zip(names.tolist(), counts.tolist()))
     equality = None
-    if original is not None:
-        equality = projection_probe(original, path_by_label["teacher10"])
+    if name in SUITE:
+        equality = projection_probe(experiment(name), paths["teacher10"])
     teacher = results["teacher10"]
     teacher_ok = not any(teacher["ccd"][k] for k in SAFETY)
     for label, item in results.items():
         safe = not any(item["ccd"][k] for k in SAFETY)
-        pin_ok = (item["final_pin_error_mm"] <= .02
-                  and item.get("active_grip_error_peak_mm", 0) <= teacher.get("active_grip_error_peak_mm", 0) + .02)
+        pin_ok = (item["final_pin_error_mm"] <= GRIP_TOLERANCE_MM
+                  and item.get("active_grip_error_peak_mm", 0)
+                  <= teacher.get("active_grip_error_peak_mm", 0) + GRIP_TOLERANCE_MM)
         layers_ok = item.get("final_stack", {}).get("match_ratio", 1) >= .86
         proposal_ok = (equality is None or (item["dat"] and
                        equality["recorded_teacher_safe_on_hazardous"] == equality["shared_dat_safe_on_hazardous"]
@@ -163,7 +175,7 @@ def evaluate_case(name, entries, methods, destination, repeats, capture, workers
               "pose/iteration/sweep", *(item["ccd"][key] for key in SAFETY), "pin mm", item["final_pin_error_mm"],
               "shape p95 mm", round(item["shape_rmse_p95_mm"], 2), "passes", item["passes"], flush=True)
     output = {"spec": geometry["spec"], "teacher_valid": teacher_ok, "common_proposal_replay": equality, "methods": results}
-    write_json(destination / "evaluation.json", output)
+    write_json(paths["teacher10"].parent / "evaluation.json", output)
     return output
 
 
@@ -182,6 +194,8 @@ def main():
     parser.add_argument("--reuse-static-validation", type=Path,
                         help="Reuse identical unguarded validation runs for cases without handoffs")
     parser.add_argument("--without-dat-ablation", action="store_true")
+    parser.add_argument("--extra-fold-validation", action="store_true", help="Add the other Codim fold axis to validation")
+    parser.add_argument("--alternate-checkpoint", type=Path, help="Compare a second candidate on validation cases")
     args = parser.parse_args()
     if min(*args.iterations, args.repeats, args.workers) < 1:
         parser.error("Iteration, repeat, and worker counts must be positive")
@@ -189,18 +203,26 @@ def main():
         parser.error("--handoff-only requires --guard-commit")
     if args.reuse_static_validation and (args.phase != "validation" or not args.handoff_only):
         parser.error("Static validation reuse requires validation with --handoff-only")
+    if (args.extra_fold_validation or args.alternate_checkpoint is not None) and args.phase != "validation":
+        parser.error("Additional validation cases and candidates are reserved for validation")
     ipc.set_logger_level(ipc.LoggerLevel.error)
     torch.set_num_threads(1)
     torch.set_float32_matmul_precision("high")
     model = load_optimizer(args.checkpoint)
     methods = {"teacher10": (None, 10, True)}
+    candidates = {}
     if args.phase == "validation":
-        cases = VALIDATION
+        cases = VALIDATION + ((CONTACT_VALIDATION,) if args.extra_fold_validation else ())
         methods.update({f"compact{k}": (model, k, True) for k in args.iterations})
+        candidates.update({f"compact{k}": str(args.checkpoint) for k in args.iterations})
+        if args.alternate_checkpoint is not None:
+            alternate = load_optimizer(args.alternate_checkpoint)
+            methods.update({f"alternate{k}": (alternate, k, True) for k in args.iterations})
+            candidates.update({f"alternate{k}": str(args.alternate_checkpoint) for k in args.iterations})
     else:
         cases = HOLDOUT if args.phase == "test" else PUBLIC_TEST
         select = json.loads((args.output / "validation.json").read_text(encoding="utf-8"))
-        if Path(select["checkpoint"]).resolve() != args.checkpoint.resolve():
+        if Path(select.get("selected_checkpoint", select["checkpoint"])).resolve() != args.checkpoint.resolve():
             raise ValueError("Use the same checkpoint for validation and held-out assessment")
         if (select.get("guarded_commit", False) != args.guard_commit
                 or select.get("handoff_only", False) != args.handoff_only):
@@ -224,22 +246,44 @@ def main():
             raise ValueError("Validation reuse requires the same checkpoint and matching runtime")
         reused = prior["cases"]
         summary["static_validation_reference"] = str(args.reuse_static_validation)
+    pending = {}
     for index, case in enumerate(cases):
         use = {key: value for key, value in methods.items() if key != "compact_without_dat" or index == 0}
         if case in reused and "source_asset" not in entries[case] and set(use) <= reused[case]["methods"].keys():
             summary["cases"][case] = reused[case] | {"reused_static_case": True}
             print(case, "identical static validation reused", flush=True)
             continue
-        summary["cases"][case] = evaluate_case(case, entries, use, args.output / args.phase / case,
-                                               args.repeats, not args.eager_update, args.workers, args.guard_commit,
-                                               args.handoff_only)
-        write_json(args.output / (args.phase + ".json"), summary)
+        pending[case] = record_case(case, entries, use, args.output / args.phase / case, args.repeats,
+                                    not args.eager_update, args.guard_commit, args.handoff_only)
+    # Start offline CCD after all timing runs so CPU audit work cannot skew latency.
+    def grade(audit_results):
+        for case, (geometry, paths, results) in pending.items():
+            records = [next(audit_results) for _ in paths]
+            summary["cases"][case] = grade_case(case, geometry, paths, results, records)
+            write_json(args.output / (args.phase + ".json"), summary)
+
+    folders = [folder for _, paths, _ in pending.values() for folder in paths.values()]
+    if args.workers == 1 or not folders:
+        grade(map(audit, folders))
+    else:
+        from multiprocessing import get_context
+
+        with ProcessPoolExecutor(max_workers=args.workers, mp_context=get_context("spawn")) as pool:
+            grade(pool.map(audit, folders))
     if args.phase == "validation":
         def score(label):
             rows = [v["methods"][label] for v in summary["cases"].values()]
-            return (-sum(row["passes"] for row in rows), sum(sum(row["ccd"][k] for k in SAFETY) for row in rows),
-                    sum(row["shape_rmse_p95_mm"] for row in rows))
-        winner = min([label for label in methods if label != "teacher10"], key=score)
+            collisions = sum(sum(row["ccd"][k] for k in SAFETY) for row in rows)
+            peak_grip = max(row.get("active_grip_error_peak_mm", 0) for row in rows)
+            shape = sum(row["shape_rmse_p95_mm"] for row in rows)
+            if args.extra_fold_validation:
+                raw = sum(row["ccd"]["unsafe_pre_dat"] / row["iterations"] for row in rows)
+                return (-sum(row["passes"] for row in rows), collisions, peak_grip, raw, shape)
+            return (-sum(row["passes"] for row in rows), collisions, shape)
+
+        winner = min(candidates, key=score)
+        summary["candidate_checkpoints"] = candidates
+        summary["selected_checkpoint"] = candidates[winner]
     summary["selected_method"] = winner
     summary["passes_all"] = all(row["methods"][winner]["passes"] for row in summary["cases"].values())
     write_json(args.output / (args.phase + ".json"), summary)

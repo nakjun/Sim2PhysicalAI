@@ -1,6 +1,7 @@
 """Render synchronized NeDO / before / after rollouts from evaluated public cases."""
 
 import argparse
+import json
 from pathlib import Path
 import subprocess
 
@@ -17,6 +18,8 @@ METHODS = (("gt", "GT / NeDO 10 + DAT"), ("before", "Student / Before fine-tunin
 TITLE = {"diffcloth-flag-cross": "DiffCloth flag / Cross double fold",
          "diffcloth-flag-offset": "DiffCloth flag / Offset double fold",
          "vto-dress": "VTO dress / Full garment manipulation"}
+ROOT = Path(__file__).resolve().parents[1]
+PUBLIC_DATASET = ROOT / "outputs" / "nedo-endtoend" / "public-double-folds" / "dataset.json"
 
 
 def selected_frames(data):
@@ -27,21 +30,21 @@ def selected_frames(data):
                            for chunk, count in zip(chunks, (35, 10, 15, 43, 12, 16))])
 
 
-def render(folder):
+def render(folder, methods=METHODS):
     with np.load(folder / "comparison.npz") as raw:
         data = {key: raw[key] for key in raw.files}
     audit, metrics = (read_json(folder / f"{name}.json") for name in ("ccd", "metrics"))
     total = len(data["time_s"])
     running_hits = {key: [np.bincount(audit[key][field], minlength=total).cumsum()
                           for field in ("pose_intersections_frames", "unsafe_committed_frame_segments")]
-                    for key, _ in METHODS}
+                    for key, _ in methods}
     output = folder / "gt_before_after.mp4"
     temporary = output.with_suffix(".tmp.mp4")
     plotter = pv.Plotter(shape=(1, 3), off_screen=True, window_size=(WIDTH, SCENE_HEIGHT), border=False)
     elements = {}
     faces = np.column_stack((np.full(len(data["faces"]), 3), data["faces"])).ravel()
     rest = data["rest"]
-    for col, (key, _) in enumerate(METHODS):
+    for col, (key, _) in enumerate(methods):
         plotter.subplot(0, col)
         plotter.set_background(BG)
         surface = pv.PolyData(data[key][0].copy(), faces)
@@ -79,7 +82,7 @@ def render(folder):
                 draw.text((31, 68), f"{phase}  /  {data['time_s'][frame]:.2f} s  /  {metrics['vertices']:,} vertices{guide}",
                           fill=MUTED, font=small)
                 draw.line((30, 103, WIDTH - 30, 103), fill=LINE, width=2)
-                for col, (key, name) in enumerate(METHODS):
+                for col, (key, name) in enumerate(methods):
                     x = 480 * col + 25
                     draw.text((x, 118), name, fill=INK, font=label)
                     if col:
@@ -108,10 +111,56 @@ def render(folder):
     return output
 
 
+def render_compact_public(summary_path, baseline_path, dataset):
+    result, baseline = (read_json(path) for path in (summary_path, baseline_path))
+    entries = {row["name"]: row for row in read_json(dataset)["episodes"]}
+    selected = result["selected_method"]
+    previous = baseline["selected_method"]
+    labels = (("gt", "GT / NeDO 10 + DAT"), ("before", "Compact / Before contact training"),
+              ("after", "Compact / After contact training"))
+    for name, case in result["cases"].items():
+        with np.load(ROOT / entries[name]["path"]) as episode:
+            data = {key: episode[key] for key in ("time_s", "faces", "rest", "phase", "phase_names")}
+            free = ~episode["pinned"]
+        sources = (("gt", summary_path.parent, "teacher10", case),
+                   ("before", baseline_path.parent, previous, baseline["cases"][name]),
+                   ("after", summary_path.parent, selected, case))
+        audits = {}
+        metrics = {"vertices": len(data["rest"]), "virtual_guide_policy": "teacher_committed"}
+        for key, root, method, row in sources:
+            folder = root / "public" / name / method
+            with np.load(folder / "fold_trajectory.npz") as rollout:
+                for field in ("time_s", "faces", "rest"):
+                    np.testing.assert_array_equal(rollout[field], data[field])
+                data[key] = rollout["positions"]
+            audits[key] = read_json(folder / "fold_ccd_summary.json")
+            diff = (data[key] - data["gt"])[free]
+            stats = row["methods"][method]
+            metrics[key] = {"step_p95_ms": stats["timing"]["p95_ms"], "final_stack": stats["final_stack"],
+                            "free_rmse_mm": float(np.sqrt(np.square(diff).sum(-1).mean()) * 1000)}
+        folder = summary_path.parent / "videos" / name
+        folder.mkdir(parents=True, exist_ok=True)
+        np.savez(folder / "comparison.npz", **data)
+        for filename, payload in (("ccd", audits), ("metrics", metrics)):
+            (folder / f"{filename}.json").write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+        print(render(folder, methods=labels), flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("folders", type=Path, nargs="+")
-    for folder in parser.parse_args().folders:
+    parser.add_argument("folders", type=Path, nargs="*")
+    parser.add_argument("--compact-benchmark", type=Path)
+    parser.add_argument("--compact-baseline", type=Path)
+    parser.add_argument("--dataset", type=Path, default=PUBLIC_DATASET)
+    args = parser.parse_args()
+    if args.compact_benchmark is not None or args.compact_baseline is not None:
+        if args.folders or args.compact_benchmark is None or args.compact_baseline is None:
+            parser.error("Provide both compact summaries, or provide rendered comparison folders")
+        render_compact_public(args.compact_benchmark, args.compact_baseline, args.dataset)
+        return
+    if not args.folders:
+        parser.error("Provide at least one comparison folder")
+    for folder in args.folders:
         print(render(folder), flush=True)
 
 
