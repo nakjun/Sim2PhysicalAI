@@ -13,11 +13,9 @@ from run_nedo_robot_demo import support_clearance
 from run_nedo_robot_four_layer import probe_columns
 
 
-def audit_ccd(data, poses):
-    mesh = ipc.CollisionMesh(data["rest"], data["edges"].astype(np.int32), data["faces"].astype(np.int32))
+def audit_sample_steps(mesh, poses, sample):
     broad = ipc.SweepAndPrune()
     ccd = ipc.TightInclusionCCD(max_iterations=1_000_000, conservative_rescaling=1.)
-    sample = np.unique(np.r_[np.arange(0, len(poses), 15), len(poses) - 1])
     checked = np.unique(np.r_[sample, sample[1:] - 1])
     intersecting = {int(i): ipc.has_intersections(mesh, poses[i], broad) for i in checked}
     unsafe = [int(i) for i in sample[1:] if intersecting[i] or intersecting[i - 1] or (
@@ -25,6 +23,12 @@ def audit_ccd(data, poses):
         not ipc.is_step_collision_free(mesh, poses[i - 1], poses[i], 0., broad, ccd))]
     return {"sampled_poses": len(sample), "sampled_paths": len(sample) - 1,
             "crossing_frames": [int(i) for i in sample if intersecting[i]], "unsafe_frames": unsafe}
+
+
+def audit_ccd(data, poses):
+    mesh = ipc.CollisionMesh(data["rest"], data["edges"].astype(np.int32), data["faces"].astype(np.int32))
+    sample = np.unique(np.r_[np.arange(0, len(poses), 15), len(poses) - 1])
+    return audit_sample_steps(mesh, poses, sample)
 
 
 def quality(case, data, poses, reference, fixture):
@@ -60,7 +64,7 @@ def write_output(entries):
     fields = ("case", "method", "status", "vertices", "triangles", "substeps", "iterations_per_substep", "p95_ms",
               "rtf", "realtime_all_runs", "sampled_poses", "crossing_pose_count", "sampled_paths", "unsafe_path_count",
               "fold_crossing_ratio", "stack_matching_columns", "stack_checked_columns", "pin_peak_mm",
-              "final_free_nedo_rmse_mm", "frames_with_vertex_below_support_top", "settling_jitter_rms_mm",
+              "final_free_nedo_rmse_mm", "shape_reference_method", "frames_with_vertex_below_support_top", "settling_jitter_rms_mm",
               "tail_rms_mm_s", "hem_lift_mm")
     with (OUT / "summary.csv").open("w", newline="", encoding="utf-8-sig") as stream:
         writer = csv.DictWriter(stream, fieldnames=fields, extrasaction="ignore")
@@ -82,8 +86,10 @@ def main():
         data = scene(case)
         fixture = {} if case.startswith("square-") else json.loads((ARCHIVE / case / "metrics.json").read_text())
         reference = None
-        path = OUT / f"{case}--nedo10.npz"
-        if path.exists():
+        reference_method = next((name for name in ("nedo10", "nedo5", "nedo20")
+                                 if (OUT / f"{case}--{name}.npz").exists()), None)
+        if reference_method is not None:
+            path = OUT / f"{case}--{reference_method}.npz"
             with np.load(path) as archived:
                 reference = archived["positions"][-1].copy()
         for method in available:
@@ -94,6 +100,7 @@ def main():
                     poses = data_file["positions"]
                 report.update(audit_ccd(data, poses))
                 report.update(quality(case, data, poses, reference, fixture))
+                report["shape_reference_method"] = reference_method
             entries.append(report)
             write_output(entries)
             print(case, method, report["status"], report.get("p95_ms"), len(report.get("crossing_frames", ())), flush=True)

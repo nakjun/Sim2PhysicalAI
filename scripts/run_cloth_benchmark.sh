@@ -2,10 +2,11 @@
 set -euo pipefail
 
 usage() {
-    echo 'Usage: bash scripts/run_cloth_benchmark.sh [--scene SCENE] [--method METHOD] [--out DIR] [--plan]'
+    echo 'Usage: bash scripts/run_cloth_benchmark.sh [--shared-contact] [--scene SCENE] [--method METHOD] [--out DIR] [--plan]'
     echo 'Scenes: square-21 square-41 square-61 square-81 square-101 robot-tshirt robot-skirt'
-    echo 'Methods: mss xpbd vbd nedo10 line5'
-    echo 'Repeat --scene or --method to select several. The default runs every scene and method.'
+    echo 'Methods: mss xpbd vbd nedo5 nedo10 nedo20 line5 vbd-shared5 vbd-shared20'
+    echo 'Repeat --scene or --method to select several. The default runs all scenes with the original five methods.'
+    echo 'Use --shared-contact for LiNE, NeDO and integrated VBD in the same Warp runtime, each at five updates.'
     echo 'Set --out to the same directory to resume a run with matching settings.'
 }
 
@@ -15,6 +16,7 @@ scenes=()
 methods=()
 out="${LINE_BENCHMARK_OUTPUT:-$repo/outputs/cloth-benchmark/$(date +%Y%m%d-%H%M%S)}"
 plan=false
+shared_runtime=false
 while (($#)); do
     case $1 in
         --scene|--method|--out)
@@ -27,6 +29,7 @@ while (($#)); do
             shift 2
             ;;
         --plan) plan=true; shift ;;
+        --shared-contact) shared_runtime=true; shift ;;
         -h|--help) usage; exit 0 ;;
         *) echo "Unknown argument: $1" >&2; exit 2 ;;
     esac
@@ -34,13 +37,16 @@ done
 if ((${#scenes[@]} == 0)); then
     scenes=(square-21 robot-tshirt robot-skirt square-41 square-61 square-81 square-101)
 fi
-if ((${#methods[@]} == 0)); then methods=(line5 nedo10 vbd xpbd mss); fi
+if ((${#methods[@]} == 0)); then
+    if $shared_runtime; then methods=(line5 nedo5 vbd-shared5); else methods=(line5 nedo10 vbd xpbd mss); fi
+fi
 native=()
 classical=()
 for method in "${methods[@]}"; do
     case $method in
-        line5|nedo10) native+=("$method") ;;
+        line5|nedo5|nedo10|nedo20) native+=("$method") ;;
         mss|xpbd|vbd) classical+=("$method") ;;
+        vbd-shared5|vbd-shared20) shared_runtime=true ;;
         *) echo "Unknown method: $method" >&2; exit 2 ;;
     esac
 done
@@ -60,7 +66,7 @@ newton_path=${LINE_NEWTON_PYTHONPATH:-$newton_site:$newton_source}
 if [[ $out != /* ]]; then out="$repo/$out"; fi
 
 if $plan; then
-    printf 'Scenes: %s\nMethods: %s\nOutput: %s\n' "${scenes[*]}" "${methods[*]}" "$out"
+    printf 'Scenes: %s\nMethods: %s\nOutput: %s\nShared Warp runtime: %s\n' "${scenes[*]}" "${methods[*]}" "$out" "$shared_runtime"
     printf 'LiNE/NeDO Python: %s\nNewton Python: %s\nNewton path: %s\n' "$python" "$newton_python" "$newton_path"
     exit 0
 fi
@@ -79,12 +85,13 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 export LINE_BENCHMARK_OUTPUT="$out"
+export LINE_BENCHMARK_SHARED_RUNTIME="$shared_runtime"
 LINE_BENCHMARK_REPO_COMMIT=$(git rev-parse HEAD 2>/dev/null || true)
 LINE_BENCHMARK_NEWTON_COMMIT=$(git -C "$newton_source" rev-parse HEAD 2>/dev/null || true)
 LINE_BENCHMARK_GPU_INFO=$(nvidia-smi --query-gpu=name,driver_version --format=csv,noheader 2>/dev/null || true)
 export LINE_BENCHMARK_REPO_COMMIT LINE_BENCHMARK_NEWTON_COMMIT LINE_BENCHMARK_GPU_INFO
 
-if ((${#classical[@]})); then
+if $shared_runtime || ((${#classical[@]})); then
     PYTHONPATH="$newton_path${PYTHONPATH:+:$PYTHONPATH}" "$newton_python" -B -c 'import newton, warp; print("Newton Warp", warp.__version__)'
 fi
 runner=scripts/cloth_benchmark/runner.py
@@ -112,7 +119,9 @@ run_newton() {
     for index in "${!scenes[@]}"; do
         scene=${scenes[index]}
         printf '\n[%s] %s\n' "$(date -Is)" "$scene"
-        if ((index % 2 == 0)); then run_native "$scene"; run_newton "$scene";
+        if $shared_runtime; then
+            PYTHONPATH="$newton_path${PYTHONPATH:+:$PYTHONPATH}" "$newton_python" -Bu "$runner" --case "$scene" --methods "${methods[@]}"
+        elif ((index % 2 == 0)); then run_native "$scene"; run_newton "$scene";
         else run_newton "$scene"; run_native "$scene"; fi
     done
     "$python" -Bu scripts/cloth_benchmark/audit.py

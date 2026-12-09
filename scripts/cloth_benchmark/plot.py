@@ -1,4 +1,4 @@
-"""Plot latency and contact metrics for the five cloth methods."""
+"""Plot cloth benchmark latency and contact metrics."""
 
 import argparse
 import csv
@@ -10,7 +10,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.ticker import FuncFormatter
 import numpy as np
-from runner import CASES, OUT
+from runner import CASES, OUT, SHARED_METHODS
 
 
 STYLE = {
@@ -19,6 +19,10 @@ STYLE = {
     "vbd": ("VBD", "#267766", "v", "-"),
     "nedo10": ("NeDO (10 updates)", "#536071", "o", "--"),
     "line5": ("LiNE (5 updates)", "#006896", "s", "-"),
+    "nedo5": ("NeDO (5 updates)", "#536071", "o", "--"),
+    "nedo20": ("NeDO (20 updates)", "#526E81", "p", "-."),
+    "vbd-shared5": ("VBD + shared DAT (5 sweeps)", "#267766", "v", "-"),
+    "vbd-shared20": ("VBD + shared DAT (20 sweeps)", "#758348", "P", "--"),
 }
 INK = "#172332"
 GRID = "#D9E0E8"
@@ -99,7 +103,10 @@ def plot_cases(entries, output, *, unsafe=False):
         def transform(value):
             return np.log10(1 + np.asarray(value)) if unsafe else value
         handles = []
-        for offset, (method, (label, color, marker, linestyle)) in zip(np.linspace(-.12, .12, len(STYLE)), STYLE.items()):
+        active_styles = [(method, style) for method, style in STYLE.items()
+                         if any((case, method) in values for case in scenes)]
+        offsets = np.linspace(-.12, .12, len(active_styles)) if len(active_styles) > 1 else [0.]
+        for offset, (method, (label, color, marker, linestyle)) in zip(offsets, active_styles):
             numbers = np.array([values.get((case, method), {}).get(field, np.nan) for case in scenes])
             if np.isnan(numbers).all():
                 continue
@@ -158,8 +165,9 @@ def plot_cases(entries, output, *, unsafe=False):
         fig.legend(handles=handles, loc="upper right", bbox_to_anchor=(.978, .928), ncols=len(handles),
                    frameon=False, fontsize=11, handlelength=2.3, columnspacing=1.2)
         fig.text(.112, .071, footer, fontsize=10, color=AXIS)
-        name = "five-solvers-unsafe-frame-paths.png" if unsafe else "five-solvers-frame-latency.png"
-        fig.savefig(output / name, dpi=190, facecolor="white")
+        prefix = "shared-contact" if any(method in SHARED_METHODS for _, method in values) else "five-solvers"
+        metric = "unsafe-frame-paths" if unsafe else "frame-latency"
+        fig.savefig(output / f"{prefix}-{metric}.png", dpi=190, facecolor="white")
         plt.close(fig)
 
 

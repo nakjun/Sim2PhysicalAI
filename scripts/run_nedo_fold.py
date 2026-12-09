@@ -92,9 +92,10 @@ def as_array(tensor):
 
 
 class FoldTrace:
-    def __init__(self, model, network, config, max_scale):
-        no_faces = torch.empty((0, 3), dtype=torch.long, device=model.rest.device)
-        super().__init__(model, network, no_faces, config=config)
+    def __init__(self, model, network, config, max_scale, *, body_faces=None, prescribe_pins=False):
+        if body_faces is None:
+            body_faces = torch.empty((0, 3), dtype=torch.long, device=model.rest.device)
+        super().__init__(model, network, body_faces, config=config, prescribe_pins=prescribe_pins)
         if model.rest.device.type == "cpu":
             # The upstream contact kernel derives its launch cap from CUDA SM count.
             self.energy.contact_launch_size = 16384
@@ -117,8 +118,12 @@ class FoldTrace:
     def prepare(self, state, control):
         if not self.start_from_committed:
             return super().prepare(state, control)
-        if self.dat is not None or self.body_query is not None:
-            raise ValueError("Committed initialization expects a cloth-only scene without DAT")
+        if self.dat is not None:
+            raise ValueError("Committed initialization expects DAT to be disabled")
+        if self.prescribe_pins and self.has_pins:
+            state.positions = self.constrain(state.positions, control)
+        if self.body_query is not None:
+            state.body_contact = self.body_query.query(state.positions, control.body_next, control.body_current)
         if state.previous_velocity is None:
             state.previous_velocity = state.velocity.clone()
         state.inertial, _ = self.predict(state, control)

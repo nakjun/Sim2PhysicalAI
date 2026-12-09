@@ -28,3 +28,46 @@ wsl -d NeDO-Ubuntu -u nedo -- bash scripts/run_cloth_benchmark.sh
 | VBD | Newton 삼각형 메시 자기접촉, 물리 스텝당 5회 |
 | NeDO | 원본 네트워크와 DAT, 물리 스텝당 10회 |
 | LiNE | v0.13, 물리 스텝당 5회, DAT 호출 0회 |
+
+## NeDO 접촉 경로를 공유하는 VBD 비교
+
+```powershell
+wsl -d NeDO-Ubuntu -u nedo -- bash scripts/run_cloth_benchmark.sh --shared-contact --scene square-21
+```
+
+- LiNE 5회, NeDO 5회, VBD 5회가 같은 메시·그립·물리 시간 간격과 같은 CUDA/Warp 런타임을 사용한다. `--method nedo20 --method vbd-shared20`으로 20회 예산을 비교할 수 있다.
+- VBD는 Newton의 스칼라 GPU 정점 커널을 색 그룹별로 실행한다. NeDO의 질량·재질·관성 상태와 접촉 후보 및 힘을 사용하고, VBD 업데이트에 필요한 접촉 헤시안 블록은 최근접점 가중치와 법선을 고정해 계산한다. 현재 구현은 색 그룹마다 접촉 후보를 순회하므로 이 비용도 지연시간에 포함된다. NeDO와 VBD는 새 물리 스텝 초기화와 각 반복 제안에 공통 DAT를 적용한다. LiNE는 기존 관성 초기화와 DAT 없는 5회 추론을 사용한다.
+- 접촉 공유 비교는 공개 NeDO 코드와 Newton 커널로 구현했다. Newton은 `26ad8339`, Warp는 1.19.0을 사용했다. 논문 그림 24는 세 장면의 평균 수렴 잔차를, 표 1은 전체 시퀀스의 평균 교차 수와 처리량을 비교한다. [NeDO 저자 답변](https://github.com/zhojyu/nedo/issues/4#issuecomment-7517996779) · [논문 그림 24](https://zhoujingyu.com/nedo.pdf#page=10)
+
+### 사각 천 전체 재접기
+
+RTX 3070 Laptop GPU에서 441정점의 동일한 펼치기·재접기 궤적을 555 물리 스텝 동안 재생했다. 아래 지연시간은 60 Hz 환산 프레임 p95의 3회 재생 중앙값이다.
+
+| 방법 | 반복/스텝 | p95 (ms) | IPC 위험 표본 경로 | 최종 두 겹을 이룬 측정점 |
+| --- | ---: | ---: | ---: | ---: |
+| LiNE v0.13 | 5 | 43.36 | 0/37 | 21/49 |
+| NeDO | 5 | 71.04 | 0/37 | 17/49 |
+| Newton VBD + NeDO 접촉·DAT | 5 | 84.80 | 0/37 | 35/49 |
+
+### NeDO 공개 이중 의복
+
+- 공개 예제의 `two-layers/garment.npz`와 `two-layers/body.npz`를 사용한다. 공식 장면의 23,059정점·45,411삼각형, 인체 궤적, 재질, 300 Hz 물리 스텝을 세 방법에 동일하게 적용한다.
+- `paper_scene.py`는 공통 실행 조건으로 전체 스텝의 CUDA Graph 캡처를 끈다. `--steps`는 물리 스텝 수이고, `--methods nedo5 vbd-shared5 line5 nedo20 vbd-shared20`로 5회·20회 예산을 한 번에 실행할 수 있다. LiNE는 항상 5회다.
+
+```bash
+PYTHONPATH="$HOME/.cache/line-newton-benchmark:$PWD/outputs/line-solver-comparison/newton" \
+  "$HOME/.local/share/nedo-gpu/env/bin/python" scripts/cloth_benchmark/paper_scene.py \
+  --assets outputs/nedo-paper-assets --output outputs/cloth-benchmark/two-layers-shared --steps 30
+```
+
+RTX 3070 Laptop GPU에서 처음 30 물리 스텝(0.10초)을 실행했다. p95는 60 Hz 환산 프레임 6개에서 계산했다. 천–천 IPC 검사는 별도 재생에서 자세 3개와 직전 스텝부터 이어지는 경로 2개를 검사했다. 인체 깊이는 마지막 자세의 NeDO 접촉 평면 기준 최대값이다.
+
+| 방법 | 반복/스텝 | p95 (ms) | 천–천 IPC 위험 표본 경로 | 최종 인체 평면 침범 (mm) |
+| --- | ---: | ---: | ---: | ---: |
+| LiNE v0.13 | 5 | 101.49 | 2/2 | 0.00 |
+| NeDO | 5 | 157.02 | 0/2 | 0.00 |
+| Newton VBD + NeDO 접촉·DAT | 5 | 442.07 | 1/2 | 50.18 |
+| NeDO | 20 | 247.62 | 0/2 | 0.00 |
+| Newton VBD + NeDO 접촉·DAT | 20 | 606.59 | 0/2 | 0.00 |
+
+LiNE에서 15번째와 30번째 자세에 천–천 교차를 확인했다. 이 표는 초기 0.10초의 비교이며, 논문 수치와 비교하려면 전체 시퀀스와 동일한 교차 집계 기준이 필요하다.

@@ -1,4 +1,4 @@
-"""Compare five cloth methods with common controls and a 60 Hz frame budget."""
+"""Compare cloth methods with common controls and a 60 Hz frame budget."""
 
 import argparse
 from datetime import datetime, timezone
@@ -18,7 +18,9 @@ ARCHIVE = Path(os.environ.get("LINE_BENCHMARK_ARCHIVE", RUN / "trained/evaluatio
 CHECKPOINT = Path(os.environ.get("LINE_BENCHMARK_CHECKPOINT", RUN / "selected.pt"))
 sys.path.insert(0, str(ROOT / "scripts"))
 CASES = ("square-21", "square-41", "square-61", "square-81", "square-101", "robot-tshirt", "robot-skirt")
-METHODS = ("mss", "xpbd", "vbd", "nedo10", "line5")
+DEFAULT_METHODS = ("mss", "xpbd", "vbd", "nedo10", "line5")
+SHARED_METHODS = ("vbd-shared5", "vbd-shared20")
+METHODS = DEFAULT_METHODS + ("nedo5", "nedo20") + SHARED_METHODS
 STEPS_PER_FRAME = 5
 FRAME_BUDGET_MS = 1000 / 60
 REPEATS = 3
@@ -119,10 +121,15 @@ def run_neural(method, data):
     from train_nedo_startup import capture_rollout
 
     line = method == "line5"
-    iterations = 5 if line else 10
+    shared = method in SHARED_METHODS
+    iterations = (int(method.removeprefix("vbd-shared")) if shared else
+                  5 if line else int(method.removeprefix("nedo")))
     model = load_optimizer(CHECKPOINT) if line else None
     args = data["rest"], data["faces"], data["targets"], data["masks"]
     sim = FiveUpdateCloth(*args, model) if line else IterativeCloth(*args)
+    if shared:
+        from shared_vbd import attach_shared_vbd
+        attach_shared_vbd(sim)
     controls = sim.controls
 
     def run():
@@ -130,7 +137,7 @@ def run_neural(method, data):
         delivery = FrameDelivery(sim.solver.finish, torch.cuda.synchronize)
         sim.solver.finish = delivery.finish_step
         try:
-            IterativeCloth.run(sim, model, iterations, dat=not line, capture=delivery, capture_update=True)
+            IterativeCloth.run(sim, model, iterations, dat=not line, capture=delivery, capture_update=not shared)
         finally:
             sim.solver.finish = delivery.finish
         return delivery.frames_ms
@@ -139,7 +146,7 @@ def run_neural(method, data):
     run()
     sim.controls = controls
     runs = [timed(run) for _ in range(REPEATS)]
-    poses = capture_rollout(sim, model, iterations, capture_update=True)
+    poses = capture_rollout(sim, model, iterations, capture_update=not shared)
     return runs, poses, 1, iterations, None
 
 
@@ -155,7 +162,7 @@ def measure(case, method, data):
     started = perf_counter()
     started_at = utc_timestamp()
     try:
-        result = run_neural(method, data) if method in ("line5", "nedo10") else run_newton(case, method, data)
+        result = run_newton(case, method, data) if method in ("mss", "xpbd", "vbd") else run_neural(method, data)
     except RuntimeError as error:
         if "nonfinite state" not in str(error):
             raise
@@ -197,7 +204,7 @@ def input_manifest(cases, methods, metadata):
     sources = {}
     if "line5" in methods:
         sources["line_checkpoint"] = CHECKPOINT
-    if "nedo10" in methods:
+    if any(method.startswith("nedo") or method in SHARED_METHODS for method in methods):
         from run_nedo_fold import WEIGHTS
         sources["nedo_checkpoint"] = WEIGHTS
     for case in cases:
@@ -206,7 +213,7 @@ def input_manifest(cases, methods, metadata):
             sources[f"{case}_fixture"] = ARCHIVE / case / "metrics.json"
     source_paths = (
         "scripts/run_cloth_benchmark.sh", "scripts/cloth_benchmark/runner.py",
-        "scripts/cloth_benchmark/newton_backend.py", "scripts/cloth_benchmark/audit.py",
+        "scripts/cloth_benchmark/newton_backend.py", "scripts/cloth_benchmark/shared_vbd.py", "scripts/cloth_benchmark/audit.py",
         "scripts/nedo_compact.py", "scripts/train_nedo_startup.py", "scripts/run_nedo_fold.py",
         "scripts/run_nedo_hard_tests.py",
     )
@@ -225,7 +232,7 @@ def input_manifest(cases, methods, metadata):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--case", nargs="+", choices=CASES, default=CASES)
-    parser.add_argument("--methods", nargs="+", choices=METHODS, default=METHODS)
+    parser.add_argument("--methods", nargs="+", choices=METHODS, default=DEFAULT_METHODS)
     parser.add_argument("--manifest", action="store_true")
     args = parser.parse_args()
     OUT.mkdir(exist_ok=True)
@@ -234,6 +241,7 @@ def main():
             "repo_commit": os.environ.get("LINE_BENCHMARK_REPO_COMMIT"),
             "newton_commit": os.environ.get("LINE_BENCHMARK_NEWTON_COMMIT"),
             "gpu_and_driver": os.environ.get("LINE_BENCHMARK_GPU_INFO"),
+            "shared_runtime": os.environ.get("LINE_BENCHMARK_SHARED_RUNTIME") == "true",
         })
         path = OUT / "manifest.json"
         if path.exists() and json.loads(path.read_text(encoding="utf-8")) != manifest:
