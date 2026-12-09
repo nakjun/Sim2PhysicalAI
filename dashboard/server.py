@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+from math import isfinite
 import os
 from pathlib import Path
 import re
@@ -13,7 +14,7 @@ import secrets
 import shutil
 import subprocess
 from threading import Lock
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 from uuid import UUID
 
 
@@ -28,6 +29,11 @@ CASES = {
 }
 EPOCH_LINE = re.compile(r"^Epoch (\d+)/(\d+) \| (\d+) steps \| loss ([\d.eE+-]+) \| ([\d.]+)s")
 TIMING_LINE = re.compile(r"^([a-z_-]+) (\{.+\})$")
+OFFICIAL_VERSION = "v0.14B"
+OFFICIAL_STEPS = 500_000
+OFFICIAL_BATCH_SIZE = 8
+WEIGHTS_NAME = re.compile(r"^weights_(\d+)\.pt$")
+TRAINING_ERROR = re.compile(r"^(?:[\w.]+\.)?(?:OutOfMemoryError|RuntimeError|ValueError|FileNotFoundError|AssertionError|OSError):")
 
 
 def tail(path, limit=256_000):
@@ -53,6 +59,80 @@ def read_json(path):
         return read_version(path, stat.st_mtime_ns, stat.st_size)
     except (OSError, ValueError):
         return None
+
+
+def last_update(path):
+    try:
+        return datetime.fromtimestamp(path.stat().st_mtime, timezone.utc)
+    except OSError:
+        return None
+
+
+def training_diagnostic(path):
+    for line in reversed(tail(path, 24_000)):
+        if line.startswith('{"event": "retry"'):
+            return None, True
+        if line.startswith(('{"step":', '{"event": "start"')):
+            break
+        if line.startswith('{"event": "resume"'):
+            return None, True
+        if "OutOfMemoryError:" in line:
+            return "CUDA 메모리 부족으로 학습이 중단됐습니다.", False
+        if TRAINING_ERROR.match(line):
+            return line[:220], False
+    return None, False
+
+
+def official_state(run, runtime_log):
+    log = run / "train.jsonl"
+    points = []
+    for line in tail(log):
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(row, dict) or type(row.get("step")) is not int:
+            continue
+        if row.get("event") == "resume":
+            while points and points[-1]["step"] > row["step"]:
+                points.pop()
+            continue
+        while points and points[-1]["step"] >= row["step"]:
+            points.pop()
+        loss = row.get("loss")
+        points.append({"step": row["step"], "loss": loss if isinstance(loss, (int, float)) and isfinite(loss) else None,
+                       "accepted": row.get("accepted"), "contact_scale": row.get("contact_scale")})
+    points = points[-80:]
+    latest = points[-1] if points else None
+    checkpoint = max((int(match[1]) for path in run.glob("weights_*.pt")
+                      if (match := WEIGHTS_NAME.fullmatch(path.name)) and path.is_file()), default=None)
+    saved = read_json(run / "checkpoint-status.json") or {}
+    checkpoint = saved.get("step", checkpoint)
+    now, updated = datetime.now(timezone.utc), last_update(log)
+    error_time = last_update(runtime_log)
+    error, retrying = (training_diagnostic(runtime_log) if error_time and (updated is None or error_time >= updated)
+                       else (None, False))
+    retrying = retrying and (now - error_time).total_seconds() < 90
+    fresh = bool(updated and (now - updated).total_seconds() < 90)
+    if checkpoint is not None and checkpoint >= OFFICIAL_STEPS:
+        phase = "학습 완료"
+    elif error:
+        phase = "학습 중단"
+    elif retrying:
+        phase = "체크포인트에서 재개 중"
+    elif fresh:
+        phase = "학습 로그 갱신 중"
+    elif latest:
+        phase = "학습 로그 갱신 대기"
+    else:
+        phase = "첫 학습 로그 대기"
+    activity = [f"{row['step']:,}스텝 · 손실 {row['loss']:.5g}" for row in points[-5:] if row["loss"] is not None]
+    return {"version": OFFICIAL_VERSION, "phase": phase, "time": now.isoformat(),
+            "errors": [error] if error else [], "report": f"/report?run={OFFICIAL_VERSION}", "log": activity,
+            "official": {"total": OFFICIAL_STEPS, "latest": latest, "checkpoint": checkpoint,
+                         "backup": saved.get("backup_step"),
+                         "updated": updated.isoformat() if updated else None, "fresh": fresh and not (error or retrying),
+                         "batch_size": OFFICIAL_BATCH_SIZE, "points": points}}
 
 
 def training_stage(path, name, total):
@@ -266,9 +346,17 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self.private():
             return self.response(403, {"error": "로컬 주소로 접속하세요."})
-        path = urlsplit(self.path).path
+        request = urlsplit(self.path)
+        path = request.path
+        run = parse_qs(request.query).get("run", [None])[0]
+        use_official = bool(self.server.official_run and (run is None or run == OFFICIAL_VERSION))
         if path == "/api/state":
-            return self.response(200, dashboard_state(self.server.run))
+            state = (official_state(self.server.official_run, self.server.official_log)
+                     if use_official else dashboard_state(self.server.run))
+            available = [self.server.run.name] + ([OFFICIAL_VERSION] if self.server.official_run else [])
+            if not use_official and state["report"]:
+                state["report"] = f"/report?run={self.server.run.name}"
+            return self.response(200, state | {"available": available})
         if path == "/api/chat":
             data = self.server.bridge.snapshot()
             return self.response(200, data | {"token": self.server.token})
@@ -285,7 +373,8 @@ class Handler(BaseHTTPRequestHandler):
             if path.is_file():
                 return self.send_body(200, path.read_bytes(), "image/gif")
         if path == "/report":
-            report = ROOT / "docs" / f"nedo-{self.server.run.name}-five-updates.md"
+            filename = "line-v0.14b.md" if use_official else f"nedo-{self.server.run.name}-five-updates.md"
+            report = ROOT / "docs" / filename
             if report.is_file():
                 return self.send_body(200, report.read_bytes(), "text/plain; charset=utf-8")
         return self.response(404, {"error": "요청한 항목이 없습니다."})
@@ -315,6 +404,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=5184)
     parser.add_argument("--run", type=Path, default=DEFAULT_RUN)
+    parser.add_argument("--official-run", type=Path, help="Directory containing the v0.14B train.jsonl and weights")
+    parser.add_argument("--official-log", type=Path, help="Combined v0.14B stdout and stderr log")
     parser.add_argument("--thread", default=os.environ.get("CODEX_THREAD_ID"))
     args = parser.parse_args()
     thread = str(UUID(args.thread)) if args.thread else None
@@ -322,6 +413,9 @@ def main():
     transcript = find_transcript(home, thread) if thread else None
     server = DashboardServer(("127.0.0.1", args.port), Handler)
     server.run = args.run.resolve()
+    server.official_run = args.official_run.resolve() if args.official_run else None
+    server.official_log = ((args.official_log or server.official_run / "train.log").resolve()
+                           if server.official_run else None)
     server.hosts = {f"127.0.0.1:{args.port}", f"localhost:{args.port}"}
     server.origins = {"http://" + host for host in server.hosts}
     server.token = secrets.token_urlsafe(24)

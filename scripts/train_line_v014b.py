@@ -6,7 +6,7 @@ import json
 import os
 from pathlib import Path
 import pickle
-from shutil import copyfileobj
+from shutil import copyfile, copyfileobj
 import subprocess
 import sys
 from time import sleep
@@ -26,6 +26,8 @@ NEDO_COMMIT = "5f9e94f583e08d7ce4c195ea3aca3c5883dafaa4"
 VTO_COMMIT = "2386902f7686599f01c31dbdd8377a8cfe4e04ca"
 VTO_REPO = "isantesteban/vto-dataset"
 WIDTH = 48
+CHECKPOINT = "checkpoint.pt"
+PREVIOUS_CHECKPOINT = "checkpoint.previous.pt"
 SMPL_FILES = ("basicmodel_f_lbs_10_207_0_v1.1.0.pkl", "basicmodel_m_lbs_10_207_0_v1.1.0.pkl",
               "basicmodel_neutral_lbs_10_207_0_v1.1.0.pkl")
 
@@ -184,9 +186,85 @@ def check_inputs(config):
     return missing, len(sources), count
 
 
+def resume_checkpoint(output, config, load):
+    expected = config.to_dict()
+    for name in (CHECKPOINT, PREVIOUS_CHECKPOINT):
+        path = output / name
+        if not path.is_file():
+            continue
+        try:
+            payload = load(path)
+            saved = payload["config"]
+            settings = dict(saved["train"], save_every=expected["train"]["save_every"])
+            if dict(saved, train=settings) == expected:
+                return path, payload["step"]
+        except (OSError, RuntimeError, EOFError, pickle.UnpicklingError, KeyError, TypeError, ValueError):
+            continue
+    raise ValueError("No readable v0.14B checkpoint matches the current training configuration")
+
+
+def save_with_backup(save, resume, step):
+    previous_step = step if resume and resume.name == CHECKPOINT else None
+    backup_step = step if resume and resume.name == PREVIOUS_CHECKPOINT else None
+
+    def write(path, payload):
+        nonlocal previous_step, backup_step
+        path = Path(path)
+        if path.name != CHECKPOINT:
+            return save(path, payload)
+        if previous_step is not None and path.is_file():
+            backup = path.with_name(PREVIOUS_CHECKPOINT)
+            pending = backup.with_suffix(".tmp")
+            copyfile(path, pending)
+            pending.replace(backup)
+            backup_step = previous_step
+        save(path, payload)
+        previous_step = payload["step"]
+        progress = path.with_name("checkpoint-status.json")
+        pending = progress.with_suffix(".tmp")
+        pending.write_text(json.dumps({"step": previous_step, "backup_step": backup_step}) + "\n", encoding="utf-8")
+        pending.replace(progress)
+        print(json.dumps({"event": "checkpoint", "step": previous_step, "backup_step": backup_step}), flush=True)
+
+    return write
+
+
+def supervise(args):
+    command = [sys.executable, "-Bu", str(Path(__file__).resolve()), "train"]
+    for name in ("upstream", "data_root", "smpl_root", "source_files", "output", "steps",
+                 "graph_buckets", "checkpoint_every"):
+        value = getattr(args, name)
+        if value is not None:
+            command.extend(("--" + name.replace("_", "-"), str(value)))
+
+    def checkpoint_signature():
+        return tuple((name, (args.output / name).stat().st_mtime_ns) for name in (CHECKPOINT, PREVIOUS_CHECKPOINT)
+                     if (args.output / name).is_file())
+
+    stalled = 0
+    while True:
+        before = checkpoint_signature()
+        resume = ["--resume"] if args.resume or before else []
+        oom = False
+        with subprocess.Popen(command + resume, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                              text=True, encoding="utf-8", errors="replace") as child:
+            for line in child.stdout:
+                print(line, end="", flush=True)
+                oom |= "OutOfMemoryError:" in line or "CUDA out of memory" in line
+        if child.returncode == 0 or not oom:
+            return child.returncode
+        after = checkpoint_signature()
+        stalled = 0 if after != before else stalled + 1
+        if not after or stalled > args.max_restarts:
+            return child.returncode
+        print(json.dumps({"event": "retry", "reason": "CUDA out of memory", "unchanged_checkpoint_failures": stalled}),
+              flush=True)
+        sleep(5)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("prepare", "check", "train"))
+    parser.add_argument("action", choices=("prepare", "check", "train", "recover"))
     parser.add_argument("--upstream", type=Path, default=UPSTREAM)
     parser.add_argument("--data-root", type=Path, default=Path.home() / ".local/share/line-v014b/datasets")
     parser.add_argument("--smpl-root", type=Path)
@@ -195,9 +273,15 @@ def main():
     parser.add_argument("--steps", type=int, help="Stop after this upstream step without altering the training schedule")
     parser.add_argument("--resume", action="store_true", help="Continue the v0.14B run in the output directory")
     parser.add_argument("--graph-buckets", type=int, help="Limit cached CUDA graphs. Zero uses NeDO's dynamic batch path")
+    parser.add_argument("--checkpoint-every", type=int, default=1000)
+    parser.add_argument("--max-restarts", type=int, default=2, help="CUDA OOM retries allowed without making a new save")
     args = parser.parse_args()
     if args.graph_buckets is not None and args.graph_buckets < 0:
         parser.error("--graph-buckets must be nonnegative")
+    if args.checkpoint_every < 1 or args.max_restarts < 0:
+        parser.error("Checkpoint interval must be positive and retry limit nonnegative")
+    if args.action == "recover":
+        sys.exit(supervise(args))
     upstream = args.upstream.resolve()
     result = subprocess.run(["git", "-C", str(upstream), "rev-parse", "HEAD"], text=True, capture_output=True)
     if result.returncode or result.stdout.strip() != NEDO_COMMIT:
@@ -239,17 +323,27 @@ def main():
     if args.action == "train":
         if missing:
             parser.error("Training inputs are incomplete")
-        checkpoint = args.output / "checkpoint.pt"
+        checkpoint, resumed_step = None, None
+        config = replace(config, train=replace(config.train, save_every=args.checkpoint_every))
         if args.resume:
             from nedo.config import load_checkpoint
-            if not checkpoint.is_file() or load_checkpoint(checkpoint)["config"] != config.to_dict():
-                parser.error("The v0.14B checkpoint must match the current training configuration")
-        elif checkpoint.exists() or (args.output / "train.jsonl").exists():
+            try:
+                checkpoint, resumed_step = resume_checkpoint(args.output, config, load_checkpoint)
+            except ValueError as error:
+                parser.error(str(error))
+        elif any((args.output / name).exists() for name in (CHECKPOINT, PREVIOUS_CHECKPOINT, "train.jsonl")):
             parser.error("The output already contains a run")
         if args.graph_buckets is not None:
             from nedo.train import batch
             batch._MAX_STATIC_BUCKETS = args.graph_buckets
-        train(config, args.output, steps=args.steps, resume=checkpoint if args.resume else None)
+        from nedo.train import runner
+        runner.save_checkpoint = save_with_backup(runner.save_checkpoint, checkpoint, resumed_step)
+        if checkpoint:
+            event = json.dumps({"event": "resume", "step": resumed_step, "checkpoint": checkpoint.name})
+            with (args.output / "train.jsonl").open("a", encoding="utf-8") as stream:
+                stream.write(event + "\n")
+            print(event, flush=True)
+        train(config, args.output, steps=args.steps, resume=checkpoint)
     elif args.action == "check" and missing:
         sys.exit(1)
 

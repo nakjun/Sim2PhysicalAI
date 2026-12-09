@@ -6,6 +6,8 @@ const make = (tag, text, className) => {
   return node;
 };
 const n = new Intl.NumberFormat("ko-KR");
+const compactNumber = new Intl.NumberFormat("ko-KR", {maximumSignificantDigits: 4});
+const axisNumber = new Intl.NumberFormat("ko-KR", {notation: "compact", maximumSignificantDigits: 3});
 const clock = new Intl.DateTimeFormat("ko-KR", {
   timeZone: "Asia/Seoul", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false,
 });
@@ -14,6 +16,8 @@ let token = "";
 let connected = false;
 let sending = false;
 let displayed = "";
+const route = new URLSearchParams(location.search);
+const runQuery = route.has("run") ? `?${new URLSearchParams({run: route.get("run")})}` : "";
 
 async function get(path, options) {
   const response = await fetch(path, options);
@@ -35,6 +39,61 @@ function progress(stage) {
   const element = make("div", undefined, "stage");
   element.append(info, bar, make("small", status));
   return element;
+}
+
+function officialProgress(data) {
+  const step = data.latest?.step ?? 0;
+  const progress = make("progress");
+  progress.max = data.total;
+  progress.value = step;
+  progress.setAttribute("aria-label", "v0.14B 학습 진행률");
+  const top = make("div", undefined, "stage-top");
+  top.append(make("strong", "무증류 물리 학습"),
+    make("span", `${n.format(step)} / ${n.format(data.total)} 스텝 · ${(100 * step / data.total).toFixed(2)}%`));
+  const checkpoint = data.checkpoint == null ? "저장된 체크포인트 없음" : `복구 지점 ${n.format(data.checkpoint)}스텝`;
+  const backup = data.backup == null ? "" : ` · 이전 저장본 ${n.format(data.backup)}스텝`;
+  const batch = data.latest?.accepted == null ? "" : ` · 최근 유효 학습 샘플 ${data.latest.accepted}/${data.batch_size}`;
+  const scale = data.latest?.contact_scale == null ? "" : ` · 접촉 강성 배율 ${fmt(data.latest.contact_scale, 3)}`;
+  const loss = data.latest?.loss == null ? "—" : compactNumber.format(data.latest.loss);
+  const node = make("div", undefined, "stage official-stage");
+  node.append(top, progress, make("small", `최근 손실 ${loss} · ${checkpoint}${backup}${batch}${scale}`));
+  return node;
+}
+
+function plotLoss(history) {
+  const points = history.filter(point => point.loss !== null);
+  const chart = byId("chart");
+  if (!points.length) return chart.replaceChildren(make("p", "첫 손실 기록 대기 중"));
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  const w = Math.max(240, chart.clientWidth);
+  const scale = value => Math.sign(value) * Math.log10(1 + Math.abs(value));
+  const values = points.map(point => scale(point.loss));
+  const lo = Math.min(0, ...values);
+  const hi = Math.max(0, ...values);
+  const first = points[0].step;
+  const last = points.at(-1).step;
+  const x = step => 57 + (w - 70) * (step - first) / Math.max(1, last - first);
+  const y = value => 82 - (value - lo) * 66 / (hi - lo || 1);
+  svg.setAttribute("viewBox", `0 0 ${w} 110`);
+  svg.setAttribute("role", "img");
+  svg.setAttribute("aria-label", `학습 손실 추이, ${n.format(first)}~${n.format(last)}스텝`);
+  const draw = (tag, attrs, content) => {
+    const element = document.createElementNS(ns, tag);
+    Object.entries(attrs).forEach(([key, value]) => element.setAttribute(key, value));
+    if (content !== undefined) element.textContent = content;
+    svg.append(element);
+  };
+  for (const v of new Set([lo, (lo + hi) / 2, hi])) {
+    draw("line", {x1: 57, x2: w - 13, y1: y(v), y2: y(v), class: "grid"});
+    draw("text", {x: 48, y: y(v) + 4, "text-anchor": "end"},
+      axisNumber.format(Math.sign(v) * (10 ** Math.abs(v) - 1)));
+  }
+  draw("polyline", {points: points.map((point, i) => `${x(point.step)},${y(values[i])}`).join(" ")});
+  draw("circle", {cx: x(last), cy: y(values.at(-1)), r: 3});
+  draw("text", {x: 57, y: 105}, n.format(first));
+  if (last !== first) draw("text", {x: w - 13, y: 105, "text-anchor": "end"}, n.format(last));
+  chart.replaceChildren(svg);
 }
 
 function plot(stages) {
@@ -73,13 +132,43 @@ function plot(stages) {
 }
 
 function showRun(data) {
+  const official = data.official;
   byId("version").textContent = data.version;
   byId("phase").textContent = data.phase;
-  byId("live-dot").classList.add("on");
-  byId("live-time").textContent = `${clock.format(new Date(data.time))} KST · 5초 간격`;
+  byId("live-dot").classList.toggle("on", !official || official.fresh);
+  const time = official ? official.updated : data.time;
+  byId("live-time").textContent = time ? `${official ? "최근 기록 " : ""}${clock.format(new Date(time))} KST` : "학습 기록 대기";
   byId("errors").hidden = data.errors.length === 0;
   byId("errors").textContent = data.errors.join(" · ");
   byId("report").hidden = !data.report;
+  if (data.report) byId("report").href = data.report;
+  const versions = byId("versions");
+  versions.hidden = data.available.length < 2;
+  if (versions.dataset.current !== data.version) {
+    versions.replaceChildren(...data.available.map(version => {
+      const link = make("a", version);
+      link.href = `/?${new URLSearchParams({run: version})}`;
+      if (version === data.version) link.setAttribute("aria-current", "page");
+      return link;
+    }));
+    versions.dataset.current = data.version;
+  }
+  byId("budget-label").textContent = official ? "학습 반복 / 물리 스텝" : "신경망 호출 / 물리 스텝";
+  byId("budget-value").textContent = official ? "10 · 20 · 30" : "5";
+  byId("budget-detail").textContent = official ? "무증류 · 추론 5회 · DAT 0회" : "NeDO 10회 · Student DAT 0회";
+  byId("data-label").textContent = official ? "학습 의복" : "학습 데이터";
+  byId("data-value").textContent = official ? "15" : "58";
+  byId("data-detail").textContent = official ? "VTO 인체 모션 55개" : "41,188프레임 · 검증 7장면";
+  byId("results").hidden = Boolean(official);
+  byId("progress-title").textContent = official ? "학습 진행" : "학습과 검증";
+  byId("chart-title").textContent = official ? "최근 학습 손실" : "검증 위험 경로";
+  byId("chart-context").textContent = official ? "최근 80개 기록 · 부호 로그 눈금" : "낮을수록 좋음 · IPC 0 mm";
+  byId("log").replaceChildren(...data.log.map(line => make("li", line)));
+  if (official) {
+    byId("stages").replaceChildren(officialProgress(official));
+    plotLoss(official.points);
+    return;
+  }
   byId("stages").replaceChildren(...data.training.map(progress));
   plot(data.training);
   const {timed, audited, rendered, total} = data.counts;
@@ -105,7 +194,6 @@ function showRun(data) {
     tr.append(media);
     return tr;
   }));
-  byId("log").replaceChildren(...data.log.map(line => make("li", line)));
 }
 
 function showChat(data) {
@@ -131,7 +219,7 @@ function showChat(data) {
 }
 
 async function refreshRun() {
-  try { showRun(await get("/api/state")); }
+  try { showRun(await get(`/api/state${runQuery}`)); }
   catch { byId("live-dot").classList.remove("on"); byId("live-time").textContent = "데이터 연결 재시도 중"; }
 }
 

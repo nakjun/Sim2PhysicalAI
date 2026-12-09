@@ -11,28 +11,31 @@
 </head>
 <body>
   <header class="top">
-    <div class="brand"><span class="mark" aria-hidden="true"></span><strong>Sim2PhysicalAI</strong><span class="version" id="version">v0.13</span></div>
+    <div class="brand"><span class="mark" aria-hidden="true"></span><strong>Sim2PhysicalAI</strong><span class="version" id="version">—</span></div>
     <div class="live"><span id="live-dot"></span><span id="live-time">데이터 연결 중</span></div>
   </header>
   <div class="workspace">
     <main>
       <section class="overview" aria-labelledby="overview-title">
-        <div><h1 id="overview-title">NeDO 경량화 학습</h1><p id="phase">단계 확인 중</p></div>
-        <a id="report" class="report" href="/report" target="_blank" rel="noopener" hidden>평가 리포트 ↗</a>
+        <div><h1 id="overview-title">LiNE 학습 대시보드</h1><p id="phase">단계 확인 중</p></div>
+        <div class="run-actions">
+          <nav id="versions" aria-label="학습 버전 선택" hidden></nav>
+          <a id="report" class="report" href="/report" target="_blank" rel="noopener" hidden>실험 기록 ↗</a>
+        </div>
       </section>
       <div class="tiles">
         <article class="tile"><span>학생 파라미터</span><strong>29,142</strong><small>NeDO 113,574개 대비 74.3% 감소</small></article>
-        <article class="tile"><span>신경망 호출 / 물리 스텝</span><strong>5<span class="unit">회</span></strong><small>NeDO 10회 · Student DAT 0회</small></article>
-        <article class="tile"><span>학습 데이터</span><strong>58<span class="unit">개</span></strong><small>41,188프레임 · 검증 7장면</small></article>
+        <article class="tile"><span id="budget-label">신경망 호출 / 물리 스텝</span><strong><span id="budget-value">5</span><span class="unit">회</span></strong><small id="budget-detail">NeDO 10회 · Student DAT 0회</small></article>
+        <article class="tile"><span id="data-label">학습 데이터</span><strong><span id="data-value">58</span><span class="unit">개</span></strong><small id="data-detail">41,188프레임 · 검증 7장면</small></article>
       </div>
       <div id="errors" class="alert" role="status" hidden></div>
       <section class="panel progress-panel" aria-labelledby="progress-title">
         <h2 id="progress-title">학습과 검증</h2>
         <div id="stages" class="stages"></div>
-        <div class="chart-head"><h3>검증 위험 경로</h3><span>낮을수록 좋음 · IPC 0 mm</span></div>
+        <div class="chart-head"><h3 id="chart-title">검증 위험 경로</h3><span id="chart-context">낮을수록 좋음 · IPC 0 mm</span></div>
         <div id="chart" class="chart"></div>
       </section>
-      <section class="panel" aria-labelledby="results-title">
+      <section id="results" class="panel" aria-labelledby="results-title">
         <div class="section-head"><h2 id="results-title">보류 장면 평가</h2><div id="counts" class="counts"></div></div>
         <div class="scroll-table">
           <table>
