@@ -1,0 +1,334 @@
+"""Serve the local NeDO run monitor and bridge one existing Codex chat."""
+
+import argparse
+from collections import deque
+from datetime import datetime, timezone
+from functools import lru_cache
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import shutil
+import subprocess
+from threading import Lock
+from urllib.parse import urlsplit
+from uuid import UUID
+
+
+BASE = Path(__file__).resolve().parent
+ROOT = BASE.parent
+DEFAULT_RUN = ROOT / "outputs" / "nedo-endtoend" / "nedo15-mixed" / "v0.13"
+CASES = {
+    "robot-square": "양팔 사각 천 접기", "robot-tshirt": "양팔 티셔츠 접기", "robot-skirt": "스커트 들기·정지",
+    "diagonal_slide": "대각선 접기·밀기", "delayed_twist": "두 점 시차 비틀기",
+    "reopen_refold": "펼쳤다 다시 접기", "diffcloth-flag-cross": "깃발 교차축 접기",
+    "diffcloth-flag-offset": "깃발 비대칭 접기",
+}
+EPOCH_LINE = re.compile(r"^Epoch (\d+)/(\d+) \| (\d+) steps \| loss ([\d.eE+-]+) \| ([\d.]+)s")
+TIMING_LINE = re.compile(r"^([a-z_-]+) (\{.+\})$")
+
+
+def tail(path, limit=256_000):
+    try:
+        with path.open("rb") as handle:
+            size = handle.seek(0, 2)
+            handle.seek(max(0, size - limit))
+            if size > limit:
+                handle.readline()
+            return handle.read().decode("utf-8-sig", errors="replace").splitlines()
+    except OSError:
+        return []
+
+
+@lru_cache(maxsize=96)
+def read_version(path, modified, size):
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def read_json(path):
+    try:
+        stat = path.stat()
+        return read_version(path, stat.st_mtime_ns, stat.st_size)
+    except (OSError, ValueError):
+        return None
+
+
+def training_stage(path, name, total):
+    lines = tail(path / "train.log")
+    report = read_json(path / "training.json") or {}
+    epochs = [{"epoch": int(m[1]), "horizon": int(m[3]), "loss": float(m[4]), "seconds": float(m[5])}
+              for line in lines if (m := EPOCH_LINE.match(line))]
+    validation = []
+    for row in report.get("validation", []):
+        cases = list(row["cases"].values())
+        validation.append({"epoch": row["epoch"], "unsafe": sum(x["unsafe_paths"] for x in cases),
+                           "clean": sum(x["unsafe_paths"] == 0 for x in cases),
+                           "count": len(cases), "rmse": sum(x["rmse_mm"] for x in cases) / len(cases)})
+    ready = bool(validation and validation[-1]["epoch"] == total)
+    error = next((line[:220] for line in reversed(lines)
+                  if re.match(r"^(RuntimeError|ValueError|FileNotFoundError|AssertionError):", line)), None)
+    return {"name": name, "total": total, "epochs": epochs, "validation": validation,
+            "selected": report.get("selected_epoch"), "baseline": report.get("baseline"), "elapsed": report.get("seconds"),
+            "ready": ready, "started": bool(lines), "error": error}
+
+
+def video_path(run, key):
+    if key.startswith("robot-"):
+        return ROOT / "docs" / "assets" / f"{run.name}-{key}.gif"
+    return run / "trained" / "evaluation" / key / "gt_before_after.gif"
+
+
+def dashboard_state(run):
+    stages = [training_stage(run / key, name, total) for key, name, total in
+              (("trained", "교사 궤적 증류", 12), ("energy", "NeDO 증분 포텐셜 학습", 4))]
+    evaluation = run / "trained" / "evaluation"
+    timing_log = tail(evaluation.parent / "timing.log")
+    audit_log = tail(evaluation.parent / "audit.log")
+    rows = []
+    for key, title in CASES.items():
+        path = evaluation / key
+        result = read_json(path / "metrics.json")
+        timing = result or read_json(path / "timing.json")
+        before, after = (timing["methods"][method]["timing"]["p95_ms"] if timing else None
+                         for method in ("teacher10", "student"))
+        tracks = result["methods"] if result else {}
+        ccd = tracks.get("student", {}).get("ccd", {})
+        jitter = result["jitter"]["methods"]["student"]["by_cutoff_hz"]["20"] if result else {}
+        rows.append({"name": title, "vertices": timing["vertices"] if timing else None,
+                     "teacher": before, "student": after,
+                     "paths": len(ccd["unsafe_committed_frame_segments"]) if ccd else None,
+                     "poses": len(ccd["pose_intersections_frames"]) if ccd else None,
+                     "jitter": jitter.get("settling", {}).get("rms_mm"),
+                     "clean": tracks.get("student", {}).get("meets_self_collision_goal"),
+                     "video": f"/media/{key}" if video_path(run, key).is_file() else None})
+    selection = read_json(run / "selection.json")
+    timed = sum(x["student"] is not None for x in rows)
+    audited = sum(x["paths"] is not None for x in rows)
+    rendered = sum(x["video"] is not None for x in rows)
+    errors = [stage["error"] for stage in stages if stage["error"]]
+    for label, lines in (("속도 평가", timing_log), ("자기교차 검사", audit_log)):
+        if any("Traceback (most recent call last)" in line for line in lines):
+            errors.append(f"{label} · {lines[-1][:200]}")
+    if errors:
+        phase = "오류 확인 중"
+    elif rendered == len(CASES):
+        phase = "평가 및 영상 완료"
+    elif audited == len(CASES):
+        phase = "비교 영상 생성 중"
+    elif audit_log:
+        phase = "연속 경로 자기교차 검사 중"
+    elif timing_log or selection:
+        phase = "보류 장면 속도 평가 중"
+    else:
+        phase = next((s["name"] for s in reversed(stages) if s["started"]), "학습 대기")
+    activity = []
+    for stage in stages:
+        activity.extend(f"{stage['name']} · epoch {e['epoch']}/{stage['total']} · loss {e['loss']:.5f}"
+                        for e in stage["epochs"][-3:])
+    for line in timing_log:
+        if (m := TIMING_LINE.match(line)) and m[1] in CASES:
+            activity.append(f"{CASES[m[1]]} · 속도 계측 완료")
+    for line in audit_log:
+        if (m := TIMING_LINE.match(line)) and m[1] in CASES:
+            activity.append(f"{CASES[m[1]]} · IPC 검사 완료")
+    return {"version": run.name, "phase": phase, "training": stages, "scenes": rows, "selection": selection,
+            "counts": {"timed": timed, "audited": audited, "rendered": rendered, "total": len(CASES)},
+            "log": activity[-9:], "errors": errors, "time": datetime.now(timezone.utc).isoformat(),
+            "report": "/report" if (ROOT / "docs" / f"nedo-{run.name}-five-updates.md").is_file() else None}
+
+
+def find_transcript(codex_home, thread):
+    return next((codex_home / "sessions").rglob(f"*{thread}.jsonl"), None)
+
+
+def find_codex():
+    native = shutil.which("codex.exe")
+    if native:
+        return Path(native)
+    npm = Path(os.environ.get("APPDATA", "")) / "npm" / "node_modules" / "@openai" / "codex"
+    return next(npm.glob("node_modules/@openai/codex-win32-*/vendor/*/bin/codex.exe"), None)
+
+
+class ThreadBridge:
+    def __init__(self, thread, transcript, executable, pending_path):
+        self.thread, self.transcript, self.executable = thread, transcript, executable
+        self.pending_path = pending_path
+        self.lock = Lock()
+        self.messages = deque(maxlen=30)
+        saved = read_json(pending_path) or {}
+        self.pending = deque(saved.get("pending", []) if saved.get("thread") == thread else [], maxlen=20)
+        self.offset = 0
+
+    def persist(self):
+        temp = self.pending_path.with_suffix(".tmp")
+        try:
+            temp.write_text(json.dumps({"thread": self.thread, "pending": list(self.pending)}, ensure_ascii=False),
+                            encoding="utf-8")
+            temp.replace(self.pending_path)
+        except OSError:
+            return
+
+    def snapshot(self):
+        with self.lock:
+            if self.transcript:
+                self.refresh()
+            seen = [m for m in self.messages if m["role"] == "user"]
+            pending = [m for m in self.pending if not any(
+                incoming["text"] == m["text"] and incoming["time"] and
+                datetime.fromisoformat(incoming["time"]) >= datetime.fromisoformat(m["time"])
+                for incoming in seen)]
+            if len(pending) != len(self.pending):
+                self.pending = deque(pending, maxlen=20)
+                self.persist()
+            return {"connected": bool(self.transcript and self.executable), "messages": list(self.messages),
+                    "pending": pending}
+
+    def refresh(self):
+        try:
+            with self.transcript.open("rb") as handle:
+                size = handle.seek(0, 2)
+                if size < self.offset:
+                    self.offset = 0
+                    self.messages.clear()
+                if size == self.offset:
+                    return
+                if self.offset == 0 and size > 4_000_000:
+                    handle.seek(size - 4_000_000)
+                    handle.readline()
+                else:
+                    handle.seek(self.offset)
+                for line in iter(handle.readline, b""):
+                    if not line.endswith(b"\n"):
+                        break
+                    self.offset = handle.tell()
+                    try:
+                        row = json.loads(line)
+                    except ValueError:
+                        continue
+                    item = row.get("payload", {})
+                    role, phase = item.get("role"), item.get("phase")
+                    if row.get("type") != "response_item" or item.get("type") != "message":
+                        continue
+                    if not (role == "user" or role == "assistant" and phase in ("commentary", "final_answer")):
+                        continue
+                    text = "\n".join(c["text"] for c in item.get("content", [])
+                                     if c.get("type") in ("input_text", "output_text")).strip()
+                    if not text or text.startswith(("<environment_context>", "::browser-complete")):
+                        continue
+                    self.messages.append({"id": item.get("id") or self.offset, "role": role,
+                                          "phase": phase, "text": text[:4500], "time": row.get("timestamp")})
+        except OSError:
+            return
+
+    def send(self, text):
+        if not self.executable or not self.transcript:
+            raise RuntimeError("Codex 세션 연결을 확인할 수 없습니다.")
+        response = subprocess.run([str(self.executable), "queue", "--thread", self.thread, f"--message={text}"],
+                                  cwd=ROOT, capture_output=True, encoding="utf-8", errors="replace", timeout=20,
+                                  creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        if response.returncode != 0:
+            raise RuntimeError("Codex가 메시지를 대기열에 넣지 못했습니다.")
+        with self.lock:
+            item = {"id": secrets.token_hex(8), "text": text,
+                    "time": datetime.now(timezone.utc).isoformat(), "role": "user"}
+            self.pending.append(item)
+            self.persist()
+        return item
+
+
+class DashboardServer(ThreadingHTTPServer):
+    daemon_threads = True
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, _format, *_args):
+        pass
+
+    def send_body(self, status, content, media_type):
+        self.send_response(status)
+        self.send_header("Content-Type", media_type)
+        self.send_header("Content-Length", str(len(content)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Content-Security-Policy",
+                         "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'")
+        self.end_headers()
+        self.wfile.write(content)
+
+    def response(self, status, obj):
+        self.send_body(status, json.dumps(obj, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
+
+    def private(self):
+        return self.headers.get("Host") in self.server.hosts
+
+    def do_GET(self):
+        if not self.private():
+            return self.response(403, {"error": "로컬 주소로 접속하세요."})
+        path = urlsplit(self.path).path
+        if path == "/api/state":
+            return self.response(200, dashboard_state(self.server.run))
+        if path == "/api/chat":
+            data = self.server.bridge.snapshot()
+            return self.response(200, data | {"token": self.server.token})
+        static = {"/": ("index.html", "text/html; charset=utf-8"),
+                  "/style.css": ("style.css", "text/css; charset=utf-8"),
+                  "/app.js": ("app.js", "text/javascript; charset=utf-8"),
+                  "/fonts/PretendardVariable.woff2": ("fonts/PretendardVariable.woff2", "font/woff2")}
+        if path in static:
+            filename, kind = static[path]
+            return self.send_body(200, (BASE / filename).read_bytes(), kind)
+        key = path.removeprefix("/media/")
+        if path.startswith("/media/") and key in CASES:
+            path = video_path(self.server.run, key)
+            if path.is_file():
+                return self.send_body(200, path.read_bytes(), "image/gif")
+        if path == "/report":
+            report = ROOT / "docs" / f"nedo-{self.server.run.name}-five-updates.md"
+            if report.is_file():
+                return self.send_body(200, report.read_bytes(), "text/plain; charset=utf-8")
+        return self.response(404, {"error": "요청한 항목이 없습니다."})
+
+    def do_POST(self):
+        if (not self.private() or self.headers.get("Origin") not in self.server.origins or
+                not secrets.compare_digest(self.headers.get("X-Dashboard-Token", ""), self.server.token)):
+            return self.response(403, {"error": "대시보드에서 메시지를 보내세요."})
+        if self.path != "/api/chat":
+            return self.response(404, {"error": "요청한 항목이 없습니다."})
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            if not 0 < length <= 16_384:
+                raise ValueError()
+            text = json.loads(self.rfile.read(length))["message"].strip()
+            if not 0 < len(text) <= 3000 or "\0" in text:
+                raise ValueError()
+        except (ValueError, KeyError, AttributeError, TypeError):
+            return self.response(400, {"error": "1–3,000자의 메시지를 입력하세요."})
+        try:
+            return self.response(202, self.server.bridge.send(text))
+        except (OSError, RuntimeError, subprocess.TimeoutExpired):
+            return self.response(502, {"error": "Codex 대기열 응답을 확인하지 못했습니다. 세션 상태를 확인하세요."})
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--port", type=int, default=5184)
+    parser.add_argument("--run", type=Path, default=DEFAULT_RUN)
+    parser.add_argument("--thread", default=os.environ.get("CODEX_THREAD_ID"))
+    args = parser.parse_args()
+    thread = str(UUID(args.thread)) if args.thread else None
+    home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
+    transcript = find_transcript(home, thread) if thread else None
+    server = DashboardServer(("127.0.0.1", args.port), Handler)
+    server.run = args.run.resolve()
+    server.hosts = {f"127.0.0.1:{args.port}", f"localhost:{args.port}"}
+    server.origins = {"http://" + host for host in server.hosts}
+    server.token = secrets.token_urlsafe(24)
+    server.bridge = ThreadBridge(thread, transcript, find_codex(), server.run / "dashboard-pending.json")
+    print(f"Dashboard ready at http://127.0.0.1:{args.port}", flush=True)
+    server.serve_forever()
+
+
+if __name__ == "__main__":
+    main()

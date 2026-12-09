@@ -108,6 +108,25 @@ class FoldTrace:
         self.trace_enabled = True
         self.observe_projection = False
         self.last_projection = None
+        self.start_from_committed = False
+        self.inertial_blend = 0.
+
+    def initial_candidate(self, positions, inertial, control):
+        return self.constrain(positions.lerp(inertial, self.inertial_blend), control)
+
+    def prepare(self, state, control):
+        if not self.start_from_committed:
+            return super().prepare(state, control)
+        if self.dat is not None or self.body_query is not None:
+            raise ValueError("Committed initialization expects a cloth-only scene without DAT")
+        if state.previous_velocity is None:
+            state.previous_velocity = state.velocity.clone()
+        state.inertial, _ = self.predict(state, control)
+        state.candidate = self.initial_candidate(state.positions, state.inertial, control).detach()
+        state.collision_snapshot = self.detect(state.positions)
+        state.iteration = 0
+        if state.history is None:
+            state.history = self.network.initial_history(state.positions[None])
 
     def iterate(self, state, control, *, compute_energy=False):
         from nedo.state import History
@@ -200,7 +219,7 @@ def make_fold_problem(args, grip_vertex=None, *, surface=None, network=None):
         rest, faces, pinned = surface
         grip = pinned.clone()
     model_rest, model_faces, model_pins = rest.to(device), faces.to(device), pinned.to(device)
-    config = SolverConfig(iterations=args.iterations, dat=True, cuda_graph=False, filter_rings=1,
+    config = SolverConfig(iterations=args.iterations, dat=getattr(args, "dat", True), cuda_graph=False, filter_rings=1,
                           initialization="inertial", query_radius=0.025, reuse_contacts=False)
     physics = PhysicsConfig(cloth_contact_radius=0.003, damping_rate=4.0)
     material = Material(tri_ke=20, tri_ka=40, edge_ke=0.002, friction=0.45)

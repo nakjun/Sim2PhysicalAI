@@ -9,13 +9,13 @@ import numpy as np
 import torch
 
 from benchmark_nedo_compact import HOLDOUT, PUBLIC_TEST, make_case
-from benchmark_nedo_robot_compact import robot_jitter, shared_controls, summaries
+from benchmark_nedo_robot_compact import audit_solver_updates, robot_jitter, shared_controls, summaries
 from benchmark_nedo_speed_jitter import PIN_MARGIN_S, evaluation_windows, motion_metrics, stable_free_area
 from build_public_double_folds import layer_check
 from check_nedo_fold import ipc
 from evaluate_nedo_endtoend import archive, rollout
 from evaluate_public_cloth import model_from
-from nedo_compact import IterativeCloth
+from nedo_compact import FiveUpdateCloth, IterativeCloth, LEARNED_REFINEMENTS, load_optimizer
 from run_nedo_fold import WEIGHTS
 from run_nedo_robot_demo import CLOTH_Z, support_clearance
 from run_nedo_robot_four_layer import OUTPUT as SQUARE, audit_reference, stack_summary, write_json
@@ -50,35 +50,46 @@ def setup(name, entries):
     return sim, geometry, scenery
 
 
-def timing_case(name, output, entries, models, repeats):
+def timing_case(name, output, entries, models, repeats, *, five=False):
     sim, geometry, scenery = setup(name, entries)
     time = geometry["time_s"]
     warmup = min(90, len(time) - 1)
-    controls = sim.controls
-    try:
-        sim.controls = controls[:warmup]
-        sim.run(None, 10, capture_update=True)
-    finally:
-        sim.controls = controls
     data = {"rest": sim.rest, "edges": sim.edges, "faces": sim.faces, "time_s": time,
             "positions": sim.rest[None]}
     options = {"robot": False, "device": "cuda", "floor": geometry.get("floor_m", -10.), "cuda_graph": True}
-    for model in models.values():
-        rollout(model, data | {"time_s": time[:warmup + 1]}, sim.masks[:warmup + 1], sim.targets[:warmup + 1],
-                **options, collect_positions=False)
-    samples = {key: [] for key in ("teacher10", *models)}
-    order = list(samples)
-    for run in range(repeats):
+    solvers = {"teacher10": (sim, None, 10)}
+    if five:
+        for key, model in models.items():
+            student = FiveUpdateCloth(sim.rest, sim.faces, sim.targets, sim.masks, model)
+            solvers[key] = (student, model, LEARNED_REFINEMENTS)
+
+    def run(key, stop=None, *, capture=False):
+        if key not in solvers:
+            end = len(time) if stop is None else stop + 1
+            poses, latency = rollout(models[key], data | {"time_s": time[:end]}, sim.masks[:end], sim.targets[:end],
+                                     **options, collect_positions=capture)
+            return poses if capture else latency
+        scene, network, updates = solvers[key]
+        controls = scene.controls
+        try:
+            if stop is not None:
+                scene.controls = controls[:stop]
+            if capture:
+                return capture_rollout(scene, network, updates, capture_update=True)
+            latency, _ = scene.run(network, updates, capture_update=True)
+            return latency
+        finally:
+            scene.controls = controls
+
+    order = ["teacher10", *models]
+    samples = {key: [] for key in order}
+    for key in order:
+        run(key, warmup)
+    for repeat in range(repeats):
         for index in range(len(order)):
-            key = order[(index + run) % len(order)]
-            if key == "teacher10":
-                latency, _ = sim.run(None, 10, capture_update=True)
-            else:
-                _, latency = rollout(models[key], data, sim.masks, sim.targets, **options, collect_positions=False)
-            samples[key].append(latency)
-    poses = {"teacher10": capture_rollout(sim, None, 10, capture_update=True)}
-    for key, model in models.items():
-        poses[key], _ = rollout(model, data, sim.masks, sim.targets, **options)
+            key = order[(index + repeat) % len(order)]
+            samples[key].append(run(key))
+    poses = {key: run(key, capture=True) for key in order}
     report = {"vertices": len(sim.rest), "physics_steps": len(time) - 1, "duration_s": float(time[-1]),
               "scene": name, "warmup_steps": warmup, "methods": {}} | scenery
     arrays = {**geometry, "rest": sim.rest, "faces": sim.faces, "edges": sim.edges,
@@ -103,11 +114,28 @@ def timing_case(name, output, entries, models, repeats):
     print(name, {key: round(method["timing"]["p95_ms"], 3) for key, method in report["methods"].items()}, flush=True)
 
 
-def grade_case(name, output):
+def grade_case(name, output, student=None):
     path = output / name
     report = json.loads((path / "timing.json").read_text(encoding="utf-8"))
     data = archive(path / "rollout.npz")
     rest, faces, edges, time, masks = (data[key] for key in ("rest", "faces", "edges", "time_s", "masks"))
+    iteration_audit = None
+    if student is not None:
+        sim = FiveUpdateCloth(rest, faces, data["targets"], masks, student)
+        _, (positions, trace) = sim.run(trace=True, capture_update=True)
+        per_frame = np.asarray([(frame, phase) for frame, phase, *_ in trace])
+        expected = np.tile(np.arange(-1, LEARNED_REFINEMENTS), len(time) - 1)
+        if not np.array_equal(per_frame[:, 1], expected) or not np.array_equal(
+                per_frame[:, 0], np.repeat(np.arange(1, len(time)), LEARNED_REFINEMENTS + 1)):
+            raise RuntimeError("The committed trace must have exactly five updates per physical step")
+        initial = [row for row in trace if row[1] == -1]
+        learned = [row for row in trace if row[1] >= 0]
+        iteration_audit = {"initialization": audit_solver_updates(initial, rest, faces, edges),
+                           "updates": audit_solver_updates(learned, rest, faces, edges),
+                           "replay_max_delta_mm": float(1000 * np.linalg.norm(
+                               positions - data["student_positions"], axis=-1).max())}
+        data["student_positions"] = positions
+        np.savez_compressed(path / "rollout.npz", **data)
     poses = {key: data[key + "_positions"] for key in report["methods"]}
     if name in ROBOTS:
         report["jitter"] = robot_jitter(rest, faces, time, masks, poses, lift=report.get("lift"))
@@ -146,6 +174,11 @@ def grade_case(name, output):
     student["meets_p95_goal"] = ratio <= .80
     student["meets_self_collision_goal"] = not (student["ccd"]["pose_intersections_frames"]
                                                 or student["ccd"]["unsafe_committed_frame_segments"])
+    if iteration_audit is not None:
+        student["refinement_ccd"] = iteration_audit
+        student["meets_self_collision_goal"] &= not (
+            iteration_audit["initialization"]["unsafe_accepted_paths"] or
+            iteration_audit["updates"]["unsafe_accepted_paths"])
     write_json(path / "metrics.json", report)
     print(name, {key: (len(row["ccd"]["pose_intersections_frames"]),
                        len(row["ccd"]["unsafe_committed_frame_segments"]))
@@ -162,32 +195,40 @@ def main():
     parser.add_argument("--checkpoint", type=Path, default=RUN / "student.pt")
     parser.add_argument("--cases", nargs="+", choices=CASES, default=CASES)
     parser.add_argument("--repeats", type=int, default=3)
+    parser.add_argument("--five", action="store_true", help="Use five-update checkpoints without DAT")
     args = parser.parse_args()
     if args.repeats < 1:
         parser.error("--repeats must be positive")
-    if args.phase == "audit":
-        ipc.set_logger_level(ipc.LoggerLevel.error)
-        for name in args.cases:
-            grade_case(name, args.output)
-        return
     torch.set_num_threads(1)
     torch.set_float32_matmul_precision("high")
+    if args.phase == "audit":
+        ipc.set_logger_level(ipc.LoggerLevel.error)
+        student = load_optimizer(args.checkpoint) if args.five else None
+        if student is not None:
+            recorded = json.loads((args.output / "setup.json").read_text(encoding="utf-8"))["methods"]["student"]
+            if recorded["checkpoint_sha256"] != sha256(args.checkpoint.read_bytes()).hexdigest():
+                raise ValueError("The audit checkpoint differs from the measured checkpoint")
+        for name in args.cases:
+            grade_case(name, args.output, student)
+        return
     manifest = json.loads(args.dataset.read_text(encoding="utf-8"))
     entries = {row["name"]: row for row in manifest["episodes"]
                if row["eligible"] and row["split"] == "test_public_fold"}
     args.output.mkdir(parents=True, exist_ok=True)
-    models = {"previous": model_from(args.before), "student": model_from(args.checkpoint)}
+    loader = load_optimizer if args.five else model_from
+    models = {"previous": loader(args.before), "student": loader(args.checkpoint)}
     teacher = sum(p.numel() for p in torch.load(WEIGHTS, map_location="cpu", weights_only=True)["network"].values())
     weights = {"teacher10": WEIGHTS, "previous": args.before, "student": args.checkpoint}
     counts = {"teacher10": teacher} | {k: sum(p.numel() for p in m.parameters()) for k, m in models.items()}
     methods = {key: {"parameters": counts[key], "checkpoint_sha256": sha256(path.read_bytes()).hexdigest(),
-                     "passes": 10 if key == "teacher10" else 1, "dat": key == "teacher10"}
+                     "passes": 10 if key == "teacher10" else LEARNED_REFINEMENTS if args.five else 1,
+                     "dat": key == "teacher10"}
                for key, path in weights.items()}
     write_json(args.output / "setup.json", {"gpu": torch.cuda.get_device_name(), "pytorch": str(torch.__version__),
                                            "repeats": args.repeats, "methods": methods, "cuda_graph": True,
                                            "dataset_sha256": sha256(args.dataset.read_bytes()).hexdigest()})
     for name in args.cases:
-        timing_case(name, args.output, entries, models, args.repeats)
+        timing_case(name, args.output, entries, models, args.repeats, five=args.five)
 
 
 if __name__ == "__main__":

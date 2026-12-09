@@ -13,7 +13,7 @@ from torch.utils.checkpoint import checkpoint
 
 from benchmark_nedo_compact import PUBLIC, make_case, startup_quality
 from evaluate_nedo_endtoend import archive
-from nedo_compact import OUTPUT, lift_step_scale, load_optimizer
+from nedo_compact import LEARNED_REFINEMENTS, OUTPUT, lift_step_scale, load_optimizer
 from run_nedo_robot_four_layer import write_json
 from train_nedo_endtoend import ROOT
 
@@ -21,7 +21,7 @@ from train_nedo_endtoend import ROOT
 TRAIN = ("r09_g01", "r13_g02", "diffcloth-fabric-cross", "diffcloth-fabric-offset", "diffcloth-tshirt-offset",
          "codim-mat-offset", "garmentcode-shirt-offset", "garmentcode-dress-oblique")
 VALIDATION = ("r13_g04", "codim-sheet-cross", "codim-sheet-offset")
-ITERATIONS = 5
+ITERATIONS = LEARNED_REFINEMENTS
 RECOMPUTE_VERTEX_THRESHOLD = 2048
 
 
@@ -30,11 +30,14 @@ def residual_backward(forward, proxy):
     return forward.detach() + (proxy - proxy.detach())
 
 
-def window_loss(sim, model, reference, start, horizon, seed=None, sequence_loss=None):
+def window_loss(sim, model, reference, start, horizon, seed=None, sequence_loss=None, clearance_loss=None,
+                energy_weight=0.):
     from nedo.state import History, State
 
     solver = sim.solver
     solver.network = model
+    if energy_weight and solver.dat is not None:
+        raise ValueError("Use the accepted learned proposal for the incremental-potential loss")
     solver.trace_enabled = False
     dt = solver.model.config.dt
     vel_scale = dt * exp(-solver.model.config.damping_rate * dt)
@@ -64,10 +67,15 @@ def window_loss(sim, model, reference, start, horizon, seed=None, sequence_loss=
         state = State(pos.detach(), vel.detach(), history=history.detach())
         solver.prepare(state, control)
         inertial = solver.constrain(pos + vel_scale * vel, control)
-        candidate = residual_backward(state.candidate, inertial)
+        initial = solver.initial_candidate(pos, inertial, control) if solver.start_from_committed else inertial
+        candidate = residual_backward(state.candidate, initial)
+        energy_direction = None
+        energy_loss = candidate.new_zeros(())
+        free = ~fixed
         for _ in range(ITERATIONS):
             state.candidate = candidate.detach()
-            inputs = solver.network_inputs(state, state.candidate)
+            inputs = (solver.network_inputs(state, state.candidate) if energy_direction is None else
+                      dict(gradient=energy_direction[None], history=history, pinned=fixed, graph=solver.graph))
             if recompute:
                 update, proposed_history = checkpoint(neural_update, inputs["gradient"], history.last_gradient,
                                                       history.last_update, history.log_scale, fixed, use_reentrant=False)
@@ -79,12 +87,22 @@ def window_loss(sim, model, reference, start, horizon, seed=None, sequence_loss=
             scale = proposed_history.log_scale.clamp_max(solver.max_log_scale)
             limited = update * (scale - proposed_history.log_scale).exp()
             trial = solver.constrain(candidate + limited[0], control)
-            accepted = solver._truncate(state, trial.detach())
-            next_candidate = residual_backward(accepted, trial)
+            if solver.dat is None:
+                next_candidate = trial
+            else:
+                accepted = solver._truncate(state, trial.detach())
+                next_candidate = residual_backward(accepted, trial)
+            if energy_weight:
+                energy_direction = solver.energy.gradient(next_candidate.detach(), state.inertial, state.positions,
+                                                          state.body_contact,
+                                                          cloth_pairs=state.collision_snapshot.contacts)
+                normalizer = energy_direction[free].norm(dim=-1).mean().clamp_min(1e-6)
+                # The Warp potential's analytical derivative supplies the backward signal at this proposal.
+                variation = (next_candidate - next_candidate.detach()) * 1000.
+                energy_loss = energy_loss + (variation[free] * energy_direction[free]).sum(-1).mean() / normalizer
             history = History(proposed_history.last_gradient, (next_candidate - candidate)[None], scale)
             candidate = next_candidate
         truth = reference[frame]
-        free = ~fixed
         position = F.smooth_l1_loss(candidate[free] * 1000, truth[free] * 1000, beta=1)
         new_edge = (candidate[src] - candidate[dst]).norm(dim=-1)
         old_edge = (truth[src] - truth[dst]).norm(dim=-1)
@@ -98,7 +116,11 @@ def window_loss(sim, model, reference, start, horizon, seed=None, sequence_loss=
         if frame >= 2:
             desired = desired - (reference[frame - 1] - reference[frame - 2])
         acceleration_loss = F.smooth_l1_loss(acceleration[free] * 1000, desired[free] * 1000, beta=.15)
-        terms.append(position + .65 * stretch + 2 * tail + .35 * acceleration_loss)
+        objective = position + .65 * stretch + 2 * tail + .35 * acceleration_loss
+        objective = objective + energy_weight * energy_loss / ITERATIONS
+        if clearance_loss is not None:
+            objective = objective + clearance_loss(candidate, truth, frame, fixed)
+        terms.append(objective)
         vel = displacement / dt
         pos = candidate
         if positions is not None:

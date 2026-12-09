@@ -1,0 +1,3586 @@
+{
+  "setup": {
+    "gpu": "NVIDIA GeForce RTX 3070 Laptop GPU",
+    "pytorch": "2.14.1+cu126",
+    "repeats": 2,
+    "methods": {
+      "teacher10": {
+        "parameters": 113574,
+        "checkpoint_sha256": "2be06733c735120e89ad008b1a79e216290a3026db9b83d5cb6389e06b3c498f",
+        "passes": 10,
+        "dat": true
+      },
+      "previous": {
+        "parameters": 29142,
+        "checkpoint_sha256": "fc057846ce8e4995a0bdd55409cd049647770656a76e59c1f4c841c93a28bb96",
+        "passes": 5,
+        "dat": false
+      },
+      "student": {
+        "parameters": 29142,
+        "checkpoint_sha256": "425990c3e23a763cc0695391159003f8005d65534d073dbb4219272700117fc1",
+        "passes": 5,
+        "dat": false
+      }
+    },
+    "cuda_graph": true,
+    "dataset_sha256": "8d8d4e43a313f7437f1980162139a054cb0ec8a786db23a897eee0cfa0fafb05"
+  },
+  "initialization_trials": {
+    "initialization-probe.log": [
+      {
+        "inertial_blend": 0.65,
+        "cases": {
+          "r13_g04": {
+            "unsafe_paths": 0,
+            "paths": 525,
+            "intersecting_poses": 0,
+            "rmse_mm": 96.72567749023438,
+            "start_jitter_mm": 0.07946555393779163,
+            "hold_jitter_mm": 0.03386641824926813
+          },
+          "sequential-r27": {
+            "unsafe_paths": 280,
+            "paths": 642,
+            "intersecting_poses": 280,
+            "rmse_mm": 168.08731079101562,
+            "start_jitter_mm": 0.06605031921841534,
+            "hold_jitter_mm": 0.026716546755926072
+          },
+          "codim-sheet-cross": {
+            "unsafe_paths": 270,
+            "paths": 711,
+            "intersecting_poses": 269,
+            "rmse_mm": 155.8430938720703,
+            "start_jitter_mm": 0.09344186282530141,
+            "hold_jitter_mm": 0.03312102359070705
+          }
+        }
+      },
+      {
+        "inertial_blend": 0.9,
+        "cases": {
+          "r13_g04": {
+            "unsafe_paths": 0,
+            "paths": 525,
+            "intersecting_poses": 0,
+            "rmse_mm": 20.828170776367188,
+            "start_jitter_mm": 0.1344621153683041,
+            "hold_jitter_mm": 0.04642372636509337
+          },
+          "sequential-r27": {
+            "unsafe_paths": 187,
+            "paths": 642,
+            "intersecting_poses": 187,
+            "rmse_mm": 39.03401565551758,
+            "start_jitter_mm": 0.058326100373596826,
+            "hold_jitter_mm": 0.1065302796957475
+          },
+          "codim-sheet-cross": {
+            "unsafe_paths": 0,
+            "paths": 711,
+            "intersecting_poses": 0,
+            "rmse_mm": 47.84749221801758,
+            "start_jitter_mm": 0.06858333372270281,
+            "hold_jitter_mm": 0.027673719836006288
+          }
+        }
+      },
+      {
+        "inertial_blend": 1.0,
+        "cases": {
+          "r13_g04": {
+            "unsafe_paths": 269,
+            "paths": 525,
+            "intersecting_poses": 269,
+            "rmse_mm": 12.641279220581055,
+            "start_jitter_mm": 0.169297783231892,
+            "hold_jitter_mm": 0.04650338866362952
+          },
+          "sequential-r27": {
+            "unsafe_paths": 0,
+            "paths": 642,
+            "intersecting_poses": 0,
+            "rmse_mm": 2.9519989490509033,
+            "start_jitter_mm": 0.05367594913820562,
+            "hold_jitter_mm": 0.15971096544510932
+          },
+          "codim-sheet-cross": {
+            "unsafe_paths": 0,
+            "paths": 711,
+            "intersecting_poses": 0,
+            "rmse_mm": 3.315758228302002,
+            "start_jitter_mm": 0.05813752443621873,
+            "hold_jitter_mm": 0.03523051670635361
+          }
+        }
+      }
+    ],
+    "blend-probe.log": [
+      {
+        "inertial_blend": 0.97,
+        "cases": {
+          "r13_g04": {
+            "unsafe_paths": 269,
+            "paths": 525,
+            "intersecting_poses": 269,
+            "rmse_mm": 12.435861587524414,
+            "start_jitter_mm": 0.1687192960977932,
+            "hold_jitter_mm": 0.047448728832995175
+          },
+          "sequential-r27": {
+            "unsafe_paths": 0,
+            "paths": 642,
+            "intersecting_poses": 0,
+            "rmse_mm": 3.565086841583252,
+            "start_jitter_mm": 0.055633476031311344,
+            "hold_jitter_mm": 0.09822345321313475
+          },
+          "codim-sheet-cross": {
+            "unsafe_paths": 0,
+            "paths": 711,
+            "intersecting_poses": 0,
+            "rmse_mm": 4.1397480964660645,
+            "start_jitter_mm": 0.06086746455140821,
+            "hold_jitter_mm": 0.031208731322373246
+          }
+        }
+      },
+      {
+        "inertial_blend": 0.95,
+        "cases": {
+          "r13_g04": {
+            "unsafe_paths": 0,
+            "paths": 525,
+            "intersecting_poses": 0,
+            "rmse_mm": 13.606823921203613,
+            "start_jitter_mm": 0.1566970533912672,
+            "hold_jitter_mm": 0.05126942435870688
+          },
+          "sequential-r27": {
+            "unsafe_paths": 146,
+            "paths": 642,
+            "intersecting_poses": 146,
+            "rmse_mm": 8.816239356994629,
+            "start_jitter_mm": 0.05532440269827926,
+            "hold_jitter_mm": 0.12209724111007629
+          },
+          "codim-sheet-cross": {
+            "unsafe_paths": 0,
+            "paths": 711,
+            "intersecting_poses": 0,
+            "rmse_mm": 12.392602920532227,
+            "start_jitter_mm": 0.0628923887470846,
+            "hold_jitter_mm": 0.029624217554559337
+          }
+        }
+      }
+    ],
+    "signed-probe.log": [
+      {
+        "inertial_blend": 1.0,
+        "cases": {
+          "r13_g04": {
+            "unsafe_paths": 271,
+            "paths": 525,
+            "intersecting_poses": 271,
+            "rmse_mm": 13.022436141967773,
+            "start_jitter_mm": 0.1733036295246379,
+            "hold_jitter_mm": 0.04806768868320176
+          },
+          "sequential-r27": {
+            "unsafe_paths": 0,
+            "paths": 642,
+            "intersecting_poses": 0,
+            "rmse_mm": 2.976850986480713,
+            "start_jitter_mm": 0.05367491233961631,
+            "hold_jitter_mm": 0.14686612634493781
+          },
+          "codim-sheet-cross": {
+            "unsafe_paths": 0,
+            "paths": 711,
+            "intersecting_poses": 0,
+            "rmse_mm": 2.970355987548828,
+            "start_jitter_mm": 0.057270193134964294,
+            "hold_jitter_mm": 0.03288949405234696
+          }
+        }
+      },
+      {
+        "inertial_blend": 0.97,
+        "cases": {
+          "r13_g04": {
+            "unsafe_paths": 268,
+            "paths": 525,
+            "intersecting_poses": 268,
+            "rmse_mm": 14.245035171508789,
+            "start_jitter_mm": 0.17287685266356329,
+            "hold_jitter_mm": 0.06727063825764376
+          },
+          "sequential-r27": {
+            "unsafe_paths": 0,
+            "paths": 642,
+            "intersecting_poses": 0,
+            "rmse_mm": 3.5701920986175537,
+            "start_jitter_mm": 0.05473278621861882,
+            "hold_jitter_mm": 0.11464816975391802
+          },
+          "codim-sheet-cross": {
+            "unsafe_paths": 0,
+            "paths": 711,
+            "intersecting_poses": 0,
+            "rmse_mm": 4.195554733276367,
+            "start_jitter_mm": 0.060818468992901775,
+            "hold_jitter_mm": 0.028934102628000377
+          }
+        }
+      },
+      {
+        "inertial_blend": 0.9,
+        "cases": {
+          "r13_g04": {
+            "unsafe_paths": 0,
+            "paths": 525,
+            "intersecting_poses": 0,
+            "rmse_mm": 21.13481330871582,
+            "start_jitter_mm": 0.14068664423018815,
+            "hold_jitter_mm": 0.05146471336597492
+          },
+          "sequential-r27": {
+            "unsafe_paths": 186,
+            "paths": 642,
+            "intersecting_poses": 186,
+            "rmse_mm": 39.14963150024414,
+            "start_jitter_mm": 0.05841639473444105,
+            "hold_jitter_mm": 0.1231591788016618
+          },
+          "codim-sheet-cross": {
+            "unsafe_paths": 0,
+            "paths": 711,
+            "intersecting_poses": 0,
+            "rmse_mm": 48.053951263427734,
+            "start_jitter_mm": 0.0665549696039597,
+            "hold_jitter_mm": 0.02620459793896374
+          }
+        }
+      }
+    ]
+  },
+  "selection": {
+    "selected": "energy",
+    "selected_epoch": 3,
+    "common_validation_score": {
+      "trained": 0.06008731072022211,
+      "energy": 0.0598708605037719
+    },
+    "checkpoint_sha256": "425990c3e23a763cc0695391159003f8005d65534d073dbb4219272700117fc1"
+  },
+  "training": {
+    "parameters": 29142,
+    "teacher_parameters": 113574,
+    "baseline": {
+      "r09_g04": {
+        "unsafe_paths": 0,
+        "paths": 525,
+        "intersecting_poses": 0,
+        "rmse_mm": 50.958309173583984,
+        "start_jitter_mm": 0.1305454558080082,
+        "hold_jitter_mm": 0.14099425824545986
+      },
+      "r13_g04": {
+        "unsafe_paths": 0,
+        "paths": 525,
+        "intersecting_poses": 0,
+        "rmse_mm": 14.159274101257324,
+        "start_jitter_mm": 0.15861038501905686,
+        "hold_jitter_mm": 0.048659533870774985
+      },
+      "sequential-r27": {
+        "unsafe_paths": 146,
+        "paths": 642,
+        "intersecting_poses": 146,
+        "rmse_mm": 7.791746616363525,
+        "start_jitter_mm": 0.05474521389626308,
+        "hold_jitter_mm": 0.1166864016396568
+      },
+      "codim-sheet-cross": {
+        "unsafe_paths": 0,
+        "paths": 711,
+        "intersecting_poses": 0,
+        "rmse_mm": 12.428592681884766,
+        "start_jitter_mm": 0.06375073019539858,
+        "hold_jitter_mm": 0.029123893342373895
+      },
+      "codim-sheet-offset": {
+        "unsafe_paths": 0,
+        "paths": 771,
+        "intersecting_poses": 0,
+        "rmse_mm": 6.4577436447143555,
+        "start_jitter_mm": 0.0588579776855899,
+        "hold_jitter_mm": 0.048115737877551266
+      },
+      "codim-sheet-mesh-cross": {
+        "unsafe_paths": 203,
+        "paths": 711,
+        "intersecting_poses": 202,
+        "rmse_mm": 11.338435173034668,
+        "start_jitter_mm": 0.0720899235875288,
+        "hold_jitter_mm": 0.03490185832488459
+      },
+      "codim-sheet-mesh-oblique": {
+        "unsafe_paths": 156,
+        "paths": 660,
+        "intersecting_poses": 156,
+        "rmse_mm": 25.745893478393555,
+        "start_jitter_mm": 0.07367046397819,
+        "hold_jitter_mm": 0.058124062951699994
+      }
+    },
+    "calls_per_step": 5,
+    "dat": false,
+    "gpu": "NVIDIA GeForce RTX 3070 Laptop GPU",
+    "inertial_blend": 0.95,
+    "seed": 95,
+    "train": [
+      "r09_g01",
+      "r09_g02",
+      "r09_g03",
+      "r13_g01",
+      "r13_g02",
+      "r13_g03",
+      "hood-longsleeve",
+      "contourcraft-scarf",
+      "contourcraft-shortsleeve",
+      "vto-tshirt",
+      "sequential-r13",
+      "sequential-r19",
+      "sequential-r23",
+      "diffcloth-tshirt-cross",
+      "diffcloth-tshirt-offset",
+      "diffcloth-fabric-cross",
+      "diffcloth-fabric-offset",
+      "codim-mat-cross",
+      "codim-mat-offset",
+      "garmentcode-shirt-cross",
+      "garmentcode-shirt-offset",
+      "garmentcode-dress-cross",
+      "garmentcode-dress-offset",
+      "garmentcode-hoody-cross",
+      "garmentcode-hoody-offset",
+      "diffcloth-fabric-mesh-cross",
+      "diffcloth-fabric-mesh-oblique",
+      "garmentcode-dress-oblique",
+      "nedo15-hood-tshirt-lift-hold",
+      "nedo15-hood-tshirt-sweep-hold",
+      "nedo15-hood-dress-lift-hold",
+      "nedo15-hood-dress-sweep-hold",
+      "nedo15-hood-longsleeve-lift-hold",
+      "nedo15-hood-longsleeve-sweep-hold",
+      "nedo15-hood-pants-lift-hold",
+      "nedo15-hood-pants-sweep-hold",
+      "nedo15-hood-shorts-lift-hold",
+      "nedo15-hood-shorts-sweep-hold",
+      "nedo15-hood-tank-lift-hold",
+      "nedo15-hood-tank-sweep-hold",
+      "nedo15-hood-tshirt_unzipped-lift-hold",
+      "nedo15-hood-tshirt_unzipped-sweep-hold",
+      "nedo15-contourcraft-beatrice_019-bottom-lift-hold",
+      "nedo15-contourcraft-beatrice_019-bottom-sweep-hold",
+      "nedo15-contourcraft-ben_004-top_tshirt-lift-hold",
+      "nedo15-contourcraft-ben_004-top_tshirt-sweep-hold",
+      "nedo15-contourcraft-ben_004-top_coat-lift-hold",
+      "nedo15-contourcraft-ben_004-top_coat-sweep-hold",
+      "nedo15-contourcraft-ben_004-scarf-lift-hold",
+      "nedo15-contourcraft-ben_004-scarf-sweep-hold",
+      "nedo15-contourcraft-aaron_022-bottom_pants-lift-hold",
+      "nedo15-contourcraft-aaron_022-bottom_pants-sweep-hold",
+      "nedo15-contourcraft-aaron_022-top_blouse-lift-hold",
+      "nedo15-contourcraft-aaron_022-top_blouse-sweep-hold",
+      "nedo15-contourcraft-celina_002-top_blouse-lift-hold",
+      "nedo15-contourcraft-celina_002-top_blouse-sweep-hold",
+      "nedo15-contourcraft-cindy_020-bottom_skirt-lift-hold",
+      "nedo15-contourcraft-cindy_020-bottom_skirt-sweep-hold"
+    ],
+    "epochs_requested": 12,
+    "dataset_sha256": "8d8d4e43a313f7437f1980162139a054cb0ec8a786db23a897eee0cfa0fafb05",
+    "start_sha256": "a497f01f4309c0fc6bd10f563049671ee5e882630a6a95f43b1a23035c21da50",
+    "validation": [
+      {
+        "epoch": 3,
+        "score": 0.07795404314391656,
+        "cases": {
+          "r09_g04": {
+            "unsafe_paths": 0,
+            "paths": 525,
+            "intersecting_poses": 0,
+            "rmse_mm": 53.10494613647461,
+            "start_jitter_mm": 0.1225576334772076,
+            "hold_jitter_mm": 0.12817599203291158
+          },
+          "r13_g04": {
+            "unsafe_paths": 0,
+            "paths": 525,
+            "intersecting_poses": 0,
+            "rmse_mm": 10.317266464233398,
+            "start_jitter_mm": 0.1707019294670479,
+            "hold_jitter_mm": 0.050514274177541646
+          },
+          "sequential-r27": {
+            "unsafe_paths": 0,
+            "paths": 642,
+            "intersecting_poses": 0,
+            "rmse_mm": 4.034942626953125,
+            "start_jitter_mm": 0.044766312759935666,
+            "hold_jitter_mm": 0.10666759919818629
+          },
+          "codim-sheet-cross": {
+            "unsafe_paths": 0,
+            "paths": 711,
+            "intersecting_poses": 0,
+            "rmse_mm": 6.041499614715576,
+            "start_jitter_mm": 0.05291101996156252,
+            "hold_jitter_mm": 0.04148298192489787
+          },
+          "codim-sheet-offset": {
+            "unsafe_paths": 0,
+            "paths": 771,
+            "intersecting_poses": 0,
+            "rmse_mm": 4.414433479309082,
+            "start_jitter_mm": 0.052429723776454905,
+            "hold_jitter_mm": 0.06067654956993733
+          },
+          "codim-sheet-mesh-cross": {
+            "unsafe_paths": 221,
+            "paths": 711,
+            "intersecting_poses": 220,
+            "rmse_mm": 7.239377498626709,
+            "start_jitter_mm": 0.056788054215398884,
+            "hold_jitter_mm": 0.02941473392071881
+          },
+          "codim-sheet-mesh-oblique": {
+            "unsafe_paths": 155,
+            "paths": 660,
+            "intersecting_poses": 155,
+            "rmse_mm": 14.155807495117188,
+            "start_jitter_mm": 0.05169421362349384,
+            "hold_jitter_mm": 0.05687560238057213
+          }
+        },
+        "windows": {
+          "settling": 45,
+          "manipulation": 13
+        }
+      },
+      {
+        "epoch": 6,
+        "score": 0.07897419036659543,
+        "cases": {
+          "r09_g04": {
+            "unsafe_paths": 0,
+            "paths": 525,
+            "intersecting_poses": 0,
+            "rmse_mm": 53.7897834777832,
+            "start_jitter_mm": 0.15725751937564025,
+            "hold_jitter_mm": 0.1440546332345677
+          },
+          "r13_g04": {
+            "unsafe_paths": 0,
+            "paths": 525,
+            "intersecting_poses": 0,
+            "rmse_mm": 11.008404731750488,
+            "start_jitter_mm": 0.1683863052980436,
+            "hold_jitter_mm": 0.05772763669517605
+          },
+          "sequential-r27": {
+            "unsafe_paths": 0,
+            "paths": 642,
+            "intersecting_poses": 0,
+            "rmse_mm": 4.109084606170654,
+            "start_jitter_mm": 0.04563163937876315,
+            "hold_jitter_mm": 0.09965146362816528
+          },
+          "codim-sheet-cross": {
+            "unsafe_paths": 0,
+            "paths": 711,
+            "intersecting_poses": 0,
+            "rmse_mm": 5.393591403961182,
+            "start_jitter_mm": 0.0562113016002622,
+            "hold_jitter_mm": 0.03276386583615369
+          },
+          "codim-sheet-offset": {
+            "unsafe_paths": 0,
+            "paths": 771,
+            "intersecting_poses": 0,
+            "rmse_mm": 4.424121856689453,
+            "start_jitter_mm": 0.05364630282238897,
+            "hold_jitter_mm": 0.060097104792172104
+          },
+          "codim-sheet-mesh-cross": {
+            "unsafe_paths": 225,
+            "paths": 711,
+            "intersecting_poses": 224,
+            "rmse_mm": 5.399214267730713,
+            "start_jitter_mm": 0.06010298791878597,
+            "hold_jitter_mm": 0.03053179065388899
+          },
+          "codim-sheet-mesh-oblique": {
+            "unsafe_paths": 156,
+            "paths": 660,
+            "intersecting_poses": 156,
+            "rmse_mm": 11.795348167419434,
+            "start_jitter_mm": 0.05940240620815099,
+            "hold_jitter_mm": 0.05391112035131638
+          }
+        },
+        "windows": {
+          "manipulation": 58
+        }
+      },
+      {
+        "epoch": 9,
+        "score": 0.06008731072022211,
+        "cases": {
+          "r09_g04": {
+            "unsafe_paths": 0,
+            "paths": 525,
+            "intersecting_poses": 0,
+            "rmse_mm": 50.94771957397461,
+            "start_jitter_mm": 0.12020417054467278,
+            "hold_jitter_mm": 0.15161687039106397
+          },
+          "r13_g04": {
+            "unsafe_paths": 0,
+            "paths": 525,
+            "intersecting_poses": 0,
+            "rmse_mm": 10.398036003112793,
+            "start_jitter_mm": 0.1971465035611346,
+            "hold_jitter_mm": 0.05694075855113746
+          },
+          "sequential-r27": {
+            "unsafe_paths": 0,
+            "paths": 642,
+            "intersecting_poses": 0,
+            "rmse_mm": 3.9918971061706543,
+            "start_jitter_mm": 0.051524150952814346,
+            "hold_jitter_mm": 0.10784936805383655
+          },
+          "codim-sheet-cross": {
+            "unsafe_paths": 0,
+            "paths": 711,
+            "intersecting_poses": 0,
+            "rmse_mm": 5.2447357177734375,
+            "start_jitter_mm": 0.06515453012847609,
+            "hold_jitter_mm": 0.03396377189565961
+          },
+          "codim-sheet-offset": {
+            "unsafe_paths": 0,
+            "paths": 771,
+            "intersecting_poses": 0,
+            "rmse_mm": 4.417801856994629,
+            "start_jitter_mm": 0.05514709099970826,
+            "hold_jitter_mm": 0.056510803308822743
+          },
+          "codim-sheet-mesh-cross": {
+            "unsafe_paths": 131,
+            "paths": 711,
+            "intersecting_poses": 131,
+            "rmse_mm": 5.511641979217529,
+            "start_jitter_mm": 0.060765798050120466,
+            "hold_jitter_mm": 0.03508862146511271
+          },
+          "codim-sheet-mesh-oblique": {
+            "unsafe_paths": 156,
+            "paths": 660,
+            "intersecting_poses": 156,
+            "rmse_mm": 10.790593147277832,
+            "start_jitter_mm": 0.06279998176660388,
+            "hold_jitter_mm": 0.05679168773822825
+          }
+        },
+        "windows": {
+          "startup": 58
+        }
+      },
+      {
+        "epoch": 12,
+        "score": 0.1335411725104311,
+        "cases": {
+          "r09_g04": {
+            "unsafe_paths": 0,
+            "paths": 525,
+            "intersecting_poses": 0,
+            "rmse_mm": 52.98160171508789,
+            "start_jitter_mm": 0.10801866661213745,
+            "hold_jitter_mm": 0.14373521756371468
+          },
+          "r13_g04": {
+            "unsafe_paths": 270,
+            "paths": 525,
+            "intersecting_poses": 270,
+            "rmse_mm": 9.909154891967773,
+            "start_jitter_mm": 0.18252250362309355,
+            "hold_jitter_mm": 0.0566189935506086
+          },
+          "sequential-r27": {
+            "unsafe_paths": 0,
+            "paths": 642,
+            "intersecting_poses": 0,
+            "rmse_mm": 4.208106517791748,
+            "start_jitter_mm": 0.04651343247429653,
+            "hold_jitter_mm": 0.10555247988950495
+          },
+          "codim-sheet-cross": {
+            "unsafe_paths": 0,
+            "paths": 711,
+            "intersecting_poses": 0,
+            "rmse_mm": 5.427429676055908,
+            "start_jitter_mm": 0.054042643443372416,
+            "hold_jitter_mm": 0.03712323116953891
+          },
+          "codim-sheet-offset": {
+            "unsafe_paths": 0,
+            "paths": 771,
+            "intersecting_poses": 0,
+            "rmse_mm": 4.5157790184021,
+            "start_jitter_mm": 0.052910989141273033,
+            "hold_jitter_mm": 0.06083712984419205
+          },
+          "codim-sheet-mesh-cross": {
+            "unsafe_paths": 132,
+            "paths": 711,
+            "intersecting_poses": 132,
+            "rmse_mm": 5.759936809539795,
+            "start_jitter_mm": 0.056921107619711586,
+            "hold_jitter_mm": 0.03537573134700182
+          },
+          "codim-sheet-mesh-oblique": {
+            "unsafe_paths": 155,
+            "paths": 660,
+            "intersecting_poses": 155,
+            "rmse_mm": 10.847987174987793,
+            "start_jitter_mm": 0.05805929050719591,
+            "hold_jitter_mm": 0.05365140444374617
+          }
+        },
+        "windows": {
+          "manipulation": 58
+        }
+      }
+    ],
+    "episode_visits": {
+      "r13_g01": 12,
+      "nedo15-contourcraft-aaron_022-top_blouse-lift-hold": 12,
+      "diffcloth-fabric-mesh-oblique": 12,
+      "nedo15-hood-tshirt_unzipped-lift-hold": 12,
+      "nedo15-contourcraft-aaron_022-bottom_pants-lift-hold": 12,
+      "nedo15-hood-tank-lift-hold": 12,
+      "diffcloth-tshirt-cross": 12,
+      "nedo15-contourcraft-aaron_022-bottom_pants-sweep-hold": 12,
+      "nedo15-contourcraft-aaron_022-top_blouse-sweep-hold": 12,
+      "codim-mat-cross": 12,
+      "nedo15-contourcraft-cindy_020-bottom_skirt-sweep-hold": 12,
+      "nedo15-hood-shorts-sweep-hold": 12,
+      "nedo15-hood-tshirt-sweep-hold": 12,
+      "nedo15-contourcraft-celina_002-top_blouse-sweep-hold": 12,
+      "garmentcode-shirt-offset": 12,
+      "garmentcode-hoody-cross": 12,
+      "nedo15-contourcraft-beatrice_019-bottom-sweep-hold": 12,
+      "nedo15-hood-dress-lift-hold": 12,
+      "nedo15-hood-pants-lift-hold": 12,
+      "nedo15-contourcraft-ben_004-scarf-lift-hold": 12,
+      "r09_g03": 12,
+      "nedo15-contourcraft-ben_004-top_coat-sweep-hold": 12,
+      "sequential-r23": 12,
+      "nedo15-hood-tank-sweep-hold": 12,
+      "vto-tshirt": 12,
+      "r13_g02": 12,
+      "contourcraft-shortsleeve": 12,
+      "nedo15-hood-tshirt-lift-hold": 12,
+      "r09_g01": 12,
+      "garmentcode-hoody-offset": 12,
+      "nedo15-hood-pants-sweep-hold": 12,
+      "hood-longsleeve": 12,
+      "diffcloth-fabric-offset": 12,
+      "nedo15-contourcraft-beatrice_019-bottom-lift-hold": 12,
+      "nedo15-contourcraft-ben_004-top_tshirt-sweep-hold": 12,
+      "nedo15-hood-longsleeve-lift-hold": 12,
+      "nedo15-contourcraft-ben_004-scarf-sweep-hold": 12,
+      "nedo15-contourcraft-cindy_020-bottom_skirt-lift-hold": 12,
+      "garmentcode-dress-offset": 12,
+      "nedo15-contourcraft-celina_002-top_blouse-lift-hold": 12,
+      "sequential-r13": 12,
+      "nedo15-hood-longsleeve-sweep-hold": 12,
+      "diffcloth-tshirt-offset": 12,
+      "sequential-r19": 12,
+      "r13_g03": 12,
+      "garmentcode-shirt-cross": 12,
+      "r09_g02": 12,
+      "garmentcode-dress-oblique": 12,
+      "codim-mat-offset": 12,
+      "nedo15-hood-tshirt_unzipped-sweep-hold": 12,
+      "garmentcode-dress-cross": 12,
+      "nedo15-contourcraft-ben_004-top_coat-lift-hold": 12,
+      "diffcloth-fabric-mesh-cross": 12,
+      "nedo15-contourcraft-ben_004-top_tshirt-lift-hold": 12,
+      "nedo15-hood-shorts-lift-hold": 12,
+      "nedo15-hood-dress-sweep-hold": 12,
+      "contourcraft-scarf": 12,
+      "diffcloth-fabric-cross": 12
+    },
+    "phases": {
+      "startup": 174,
+      "manipulation": 387,
+      "settling": 135
+    },
+    "seconds": 927.6032192069999,
+    "selected_epoch": 9
+  },
+  "energy_finetune": {
+    "parameters": 29142,
+    "teacher_parameters": 113574,
+    "baseline": {
+      "r09_g04": {
+        "unsafe_paths": 0,
+        "paths": 525,
+        "intersecting_poses": 0,
+        "rmse_mm": 50.25209426879883,
+        "start_jitter_mm": 0.12063016414250419,
+        "hold_jitter_mm": 0.1209031078538205
+      },
+      "r13_g04": {
+        "unsafe_paths": 0,
+        "paths": 525,
+        "intersecting_poses": 0,
+        "rmse_mm": 9.966062545776367,
+        "start_jitter_mm": 0.1749291027579712,
+        "hold_jitter_mm": 0.05688190267647952
+      },
+      "sequential-r27": {
+        "unsafe_paths": 0,
+        "paths": 642,
+        "intersecting_poses": 0,
+        "rmse_mm": 4.004809856414795,
+        "start_jitter_mm": 0.05005994890482842,
+        "hold_jitter_mm": 0.10373447093460485
+      },
+      "codim-sheet-cross": {
+        "unsafe_paths": 0,
+        "paths": 711,
+        "intersecting_poses": 0,
+        "rmse_mm": 5.193953514099121,
+        "start_jitter_mm": 0.06109548738797103,
+        "hold_jitter_mm": 0.03557337166295802
+      },
+      "codim-sheet-offset": {
+        "unsafe_paths": 0,
+        "paths": 771,
+        "intersecting_poses": 0,
+        "rmse_mm": 4.472404479980469,
+        "start_jitter_mm": 0.053918733824930065,
+        "hold_jitter_mm": 0.05991352364603751
+      },
+      "codim-sheet-mesh-cross": {
+        "unsafe_paths": 131,
+        "paths": 711,
+        "intersecting_poses": 131,
+        "rmse_mm": 5.51283597946167,
+        "start_jitter_mm": 0.0617355899016736,
+        "hold_jitter_mm": 0.03312853039558673
+      },
+      "codim-sheet-mesh-oblique": {
+        "unsafe_paths": 156,
+        "paths": 660,
+        "intersecting_poses": 156,
+        "rmse_mm": 10.778700828552246,
+        "start_jitter_mm": 0.06269880348516732,
+        "hold_jitter_mm": 0.056501809507730094
+      }
+    },
+    "calls_per_step": 5,
+    "dat": false,
+    "gpu": "NVIDIA GeForce RTX 3070 Laptop GPU",
+    "inertial_blend": 0.95,
+    "seed": 121,
+    "train": [
+      "r09_g01",
+      "r09_g02",
+      "r09_g03",
+      "r13_g01",
+      "r13_g02",
+      "r13_g03",
+      "hood-longsleeve",
+      "contourcraft-scarf",
+      "contourcraft-shortsleeve",
+      "vto-tshirt",
+      "sequential-r13",
+      "sequential-r19",
+      "sequential-r23",
+      "diffcloth-tshirt-cross",
+      "diffcloth-tshirt-offset",
+      "diffcloth-fabric-cross",
+      "diffcloth-fabric-offset",
+      "codim-mat-cross",
+      "codim-mat-offset",
+      "garmentcode-shirt-cross",
+      "garmentcode-shirt-offset",
+      "garmentcode-dress-cross",
+      "garmentcode-dress-offset",
+      "garmentcode-hoody-cross",
+      "garmentcode-hoody-offset",
+      "diffcloth-fabric-mesh-cross",
+      "diffcloth-fabric-mesh-oblique",
+      "garmentcode-dress-oblique",
+      "nedo15-hood-tshirt-lift-hold",
+      "nedo15-hood-tshirt-sweep-hold",
+      "nedo15-hood-dress-lift-hold",
+      "nedo15-hood-dress-sweep-hold",
+      "nedo15-hood-longsleeve-lift-hold",
+      "nedo15-hood-longsleeve-sweep-hold",
+      "nedo15-hood-pants-lift-hold",
+      "nedo15-hood-pants-sweep-hold",
+      "nedo15-hood-shorts-lift-hold",
+      "nedo15-hood-shorts-sweep-hold",
+      "nedo15-hood-tank-lift-hold",
+      "nedo15-hood-tank-sweep-hold",
+      "nedo15-hood-tshirt_unzipped-lift-hold",
+      "nedo15-hood-tshirt_unzipped-sweep-hold",
+      "nedo15-contourcraft-beatrice_019-bottom-lift-hold",
+      "nedo15-contourcraft-beatrice_019-bottom-sweep-hold",
+      "nedo15-contourcraft-ben_004-top_tshirt-lift-hold",
+      "nedo15-contourcraft-ben_004-top_tshirt-sweep-hold",
+      "nedo15-contourcraft-ben_004-top_coat-lift-hold",
+      "nedo15-contourcraft-ben_004-top_coat-sweep-hold",
+      "nedo15-contourcraft-ben_004-scarf-lift-hold",
+      "nedo15-contourcraft-ben_004-scarf-sweep-hold",
+      "nedo15-contourcraft-aaron_022-bottom_pants-lift-hold",
+      "nedo15-contourcraft-aaron_022-bottom_pants-sweep-hold",
+      "nedo15-contourcraft-aaron_022-top_blouse-lift-hold",
+      "nedo15-contourcraft-aaron_022-top_blouse-sweep-hold",
+      "nedo15-contourcraft-celina_002-top_blouse-lift-hold",
+      "nedo15-contourcraft-celina_002-top_blouse-sweep-hold",
+      "nedo15-contourcraft-cindy_020-bottom_skirt-lift-hold",
+      "nedo15-contourcraft-cindy_020-bottom_skirt-sweep-hold"
+    ],
+    "epochs_requested": 4,
+    "dataset_sha256": "8d8d4e43a313f7437f1980162139a054cb0ec8a786db23a897eee0cfa0fafb05",
+    "start_sha256": "c2a341ab79c32707b6134f9836ce725688da71408d1d6b8584619e9b8ab82c4b",
+    "validation": [
+      {
+        "epoch": 3,
+        "score": 0.0598708605037719,
+        "cases": {
+          "r09_g04": {
+            "unsafe_paths": 0,
+            "paths": 525,
+            "intersecting_poses": 0,
+            "rmse_mm": 53.37748336791992,
+            "start_jitter_mm": 0.11335975902018684,
+            "hold_jitter_mm": 0.13121577389723776
+          },
+          "r13_g04": {
+            "unsafe_paths": 0,
+            "paths": 525,
+            "intersecting_poses": 0,
+            "rmse_mm": 8.030414581298828,
+            "start_jitter_mm": 0.17137488157259456,
+            "hold_jitter_mm": 0.05541356695354393
+          },
+          "sequential-r27": {
+            "unsafe_paths": 0,
+            "paths": 642,
+            "intersecting_poses": 0,
+            "rmse_mm": 4.315762042999268,
+            "start_jitter_mm": 0.04928759380914734,
+            "hold_jitter_mm": 0.10940771366751535
+          },
+          "codim-sheet-cross": {
+            "unsafe_paths": 0,
+            "paths": 711,
+            "intersecting_poses": 0,
+            "rmse_mm": 5.524657726287842,
+            "start_jitter_mm": 0.05359638480966901,
+            "hold_jitter_mm": 0.044928415758083665
+          },
+          "codim-sheet-offset": {
+            "unsafe_paths": 0,
+            "paths": 771,
+            "intersecting_poses": 0,
+            "rmse_mm": 4.540645122528076,
+            "start_jitter_mm": 0.05220472866150945,
+            "hold_jitter_mm": 0.04757352387447074
+          },
+          "codim-sheet-mesh-cross": {
+            "unsafe_paths": 131,
+            "paths": 711,
+            "intersecting_poses": 131,
+            "rmse_mm": 4.905850887298584,
+            "start_jitter_mm": 0.06354319129726715,
+            "hold_jitter_mm": 0.03438416625256499
+          },
+          "codim-sheet-mesh-oblique": {
+            "unsafe_paths": 155,
+            "paths": 660,
+            "intersecting_poses": 155,
+            "rmse_mm": 8.696869850158691,
+            "start_jitter_mm": 0.05919915013991591,
+            "hold_jitter_mm": 0.053886128213696136
+          }
+        },
+        "windows": {
+          "settling": 45,
+          "manipulation": 13
+        }
+      },
+      {
+        "epoch": 4,
+        "score": 0.06028823497177928,
+        "cases": {
+          "r09_g04": {
+            "unsafe_paths": 0,
+            "paths": 525,
+            "intersecting_poses": 0,
+            "rmse_mm": 51.363067626953125,
+            "start_jitter_mm": 0.11021680996756406,
+            "hold_jitter_mm": 0.11178407801444405
+          },
+          "r13_g04": {
+            "unsafe_paths": 0,
+            "paths": 525,
+            "intersecting_poses": 0,
+            "rmse_mm": 9.41408634185791,
+            "start_jitter_mm": 0.1700276385622181,
+            "hold_jitter_mm": 0.057571665977696765
+          },
+          "sequential-r27": {
+            "unsafe_paths": 0,
+            "paths": 642,
+            "intersecting_poses": 0,
+            "rmse_mm": 4.295328617095947,
+            "start_jitter_mm": 0.04930801214090565,
+            "hold_jitter_mm": 0.10042900628098435
+          },
+          "codim-sheet-cross": {
+            "unsafe_paths": 0,
+            "paths": 711,
+            "intersecting_poses": 0,
+            "rmse_mm": 5.444077968597412,
+            "start_jitter_mm": 0.055165169044720824,
+            "hold_jitter_mm": 0.04049163445346169
+          },
+          "codim-sheet-offset": {
+            "unsafe_paths": 0,
+            "paths": 771,
+            "intersecting_poses": 0,
+            "rmse_mm": 4.484852313995361,
+            "start_jitter_mm": 0.05613571693258119,
+            "hold_jitter_mm": 0.06389055559117411
+          },
+          "codim-sheet-mesh-cross": {
+            "unsafe_paths": 132,
+            "paths": 711,
+            "intersecting_poses": 132,
+            "rmse_mm": 5.021210670471191,
+            "start_jitter_mm": 0.06537355429247937,
+            "hold_jitter_mm": 0.03475976501249001
+          },
+          "codim-sheet-mesh-oblique": {
+            "unsafe_paths": 156,
+            "paths": 660,
+            "intersecting_poses": 156,
+            "rmse_mm": 8.573307037353516,
+            "start_jitter_mm": 0.05838408560430816,
+            "hold_jitter_mm": 0.05526219968920688
+          }
+        },
+        "windows": {
+          "manipulation": 58
+        }
+      }
+    ],
+    "energy_weight": 0.08,
+    "optimizer": [
+      "Muon",
+      "AdamW"
+    ],
+    "learning_rates": [
+      0.0001,
+      1e-07
+    ],
+    "gradient_accumulation": 8,
+    "updates_per_epoch": 8,
+    "episode_visits": {
+      "nedo15-contourcraft-aaron_022-top_blouse-lift-hold": 4,
+      "sequential-r23": 4,
+      "nedo15-contourcraft-ben_004-top_coat-lift-hold": 4,
+      "vto-tshirt": 4,
+      "nedo15-hood-tshirt_unzipped-lift-hold": 4,
+      "nedo15-hood-dress-sweep-hold": 4,
+      "nedo15-hood-tshirt-lift-hold": 4,
+      "r13_g03": 4,
+      "garmentcode-dress-offset": 4,
+      "contourcraft-shortsleeve": 4,
+      "nedo15-contourcraft-ben_004-top_tshirt-sweep-hold": 4,
+      "diffcloth-tshirt-cross": 4,
+      "nedo15-contourcraft-ben_004-top_coat-sweep-hold": 4,
+      "codim-mat-cross": 4,
+      "nedo15-hood-shorts-sweep-hold": 4,
+      "nedo15-contourcraft-celina_002-top_blouse-lift-hold": 4,
+      "nedo15-contourcraft-beatrice_019-bottom-lift-hold": 4,
+      "r13_g02": 4,
+      "diffcloth-fabric-offset": 4,
+      "nedo15-contourcraft-celina_002-top_blouse-sweep-hold": 4,
+      "nedo15-hood-tshirt_unzipped-sweep-hold": 4,
+      "nedo15-hood-pants-lift-hold": 4,
+      "codim-mat-offset": 4,
+      "nedo15-contourcraft-cindy_020-bottom_skirt-lift-hold": 4,
+      "nedo15-hood-longsleeve-sweep-hold": 4,
+      "nedo15-contourcraft-cindy_020-bottom_skirt-sweep-hold": 4,
+      "nedo15-contourcraft-aaron_022-bottom_pants-sweep-hold": 4,
+      "nedo15-contourcraft-ben_004-scarf-lift-hold": 4,
+      "nedo15-contourcraft-aaron_022-bottom_pants-lift-hold": 4,
+      "diffcloth-fabric-mesh-cross": 4,
+      "nedo15-hood-longsleeve-lift-hold": 4,
+      "garmentcode-hoody-offset": 4,
+      "garmentcode-shirt-offset": 4,
+      "r09_g03": 4,
+      "diffcloth-tshirt-offset": 4,
+      "nedo15-contourcraft-beatrice_019-bottom-sweep-hold": 4,
+      "garmentcode-hoody-cross": 4,
+      "diffcloth-fabric-cross": 4,
+      "nedo15-hood-dress-lift-hold": 4,
+      "sequential-r13": 4,
+      "garmentcode-dress-oblique": 4,
+      "nedo15-hood-pants-sweep-hold": 4,
+      "sequential-r19": 4,
+      "contourcraft-scarf": 4,
+      "nedo15-hood-tank-sweep-hold": 4,
+      "garmentcode-dress-cross": 4,
+      "nedo15-contourcraft-aaron_022-top_blouse-sweep-hold": 4,
+      "nedo15-hood-shorts-lift-hold": 4,
+      "nedo15-hood-tshirt-sweep-hold": 4,
+      "r09_g02": 4,
+      "diffcloth-fabric-mesh-oblique": 4,
+      "nedo15-contourcraft-ben_004-top_tshirt-lift-hold": 4,
+      "garmentcode-shirt-cross": 4,
+      "nedo15-contourcraft-ben_004-scarf-sweep-hold": 4,
+      "hood-longsleeve": 4,
+      "nedo15-hood-tank-lift-hold": 4,
+      "r13_g01": 4,
+      "r09_g01": 4
+    },
+    "phases": {
+      "startup": 58,
+      "manipulation": 129,
+      "settling": 45
+    },
+    "seconds": 380.856820407,
+    "selected_epoch": 3
+  },
+  "cases": {
+    "diagonal_slide": {
+      "vertices": 289,
+      "physics_steps": 555,
+      "duration_s": 1.85,
+      "scene": "diagonal_slide",
+      "warmup_steps": 90,
+      "methods": {
+        "teacher10": {
+          "timing": {
+            "p50_ms": 16.28756200011594,
+            "p95_ms": 26.551234300177384,
+            "total_ms": 9608.912674501653,
+            "runs": [
+              {
+                "p50_ms": 17.56309600023087,
+                "p95_ms": 32.15647290026027,
+                "total_ms": 10673.38072700204
+              },
+              {
+                "p50_ms": 15.01202800000101,
+                "p95_ms": 20.9459957000945,
+                "total_ms": 8544.444622001265
+              }
+            ]
+          },
+          "parameters": 113574,
+          "checkpoint_sha256": "2be06733c735120e89ad008b1a79e216290a3026db9b83d5cb6389e06b3c498f",
+          "passes": 10,
+          "dat": true,
+          "free_rollout_rmse_mm": 0.0,
+          "free_final_rmse_mm": 0.0,
+          "peak_grasp_error_mm": 0.0,
+          "ccd": {
+            "poses_checked": 556,
+            "segments_checked": 555,
+            "ccd_max_iterations": 10000,
+            "pose_intersections_frames": 0,
+            "unsafe_committed_frame_segments": 0
+          }
+        },
+        "previous": {
+          "timing": {
+            "p50_ms": 5.775697999979457,
+            "p95_ms": 10.177991150044356,
+            "total_ms": 3484.1140950043155,
+            "runs": [
+              {
+                "p50_ms": 5.870641999990767,
+                "p95_ms": 10.645407500032885,
+                "total_ms": 3520.7640940029705
+              },
+              {
+                "p50_ms": 5.680753999968147,
+                "p95_ms": 9.710574800055829,
+                "total_ms": 3447.4640960056604
+              }
+            ]
+          },
+          "parameters": 29142,
+          "checkpoint_sha256": "fc057846ce8e4995a0bdd55409cd049647770656a76e59c1f4c841c93a28bb96",
+          "passes": 5,
+          "dat": false,
+          "free_rollout_rmse_mm": 66.85245513916016,
+          "free_final_rmse_mm": 96.305908203125,
+          "peak_grasp_error_mm": 0.0,
+          "ccd": {
+            "poses_checked": 556,
+            "segments_checked": 555,
+            "ccd_max_iterations": 10000,
+            "pose_intersections_frames": 0,
+            "unsafe_committed_frame_segments": 0
+          }
+        },
+        "student": {
+          "timing": {
+            "p50_ms": 6.274801499785099,
+            "p95_ms": 10.706514949970362,
+            "total_ms": 3749.5976104987676,
+            "runs": [
+              {
+                "p50_ms": 6.065458999728435,
+                "p95_ms": 10.34557870020762,
+                "total_ms": 3611.4063339973654
+              },
+              {
+                "p50_ms": 6.484143999841763,
+                "p95_ms": 11.067451199733103,
+                "total_ms": 3887.78888700017
+              }
+            ]
+          },
+          "parameters": 29142,
+          "checkpoint_sha256": "425990c3e23a763cc0695391159003f8005d65534d073dbb4219272700117fc1",
+          "passes": 5,
+          "dat": false,
+          "free_rollout_rmse_mm": 49.5772819519043,
+          "free_final_rmse_mm": 71.81602478027344,
+          "peak_grasp_error_mm": 0.0,
+          "ccd": {
+            "poses_checked": 556,
+            "segments_checked": 555,
+            "ccd_max_iterations": 10000,
+            "pose_intersections_frames": 0,
+            "unsafe_committed_frame_segments": 0
+          },
+          "p95_ratio_to_nedo": 0.4032398203762163,
+          "meets_p95_goal": true,
+          "meets_self_collision_goal": true,
+          "refinement_ccd": {
+            "initialization": {
+              "accepted_paths_checked": 555,
+              "unsafe_accepted_paths": 0,
+              "dat_truncations_over_0_01_mm": 0
+            },
+            "updates": {
+              "accepted_paths_checked": 2775,
+              "unsafe_accepted_paths": 0,
+              "dat_truncations_over_0_01_mm": 0
+            },
+            "replay_max_delta_mm": 53.66022872924805
+          }
+        }
+      },
+      "motion_end_s": 1.5,
+      "teacher_simulated_s_at_student_finish": 0.7166666666666667,
+      "jitter": {
+        "windows_s": {
+          "startup": [
+            0.0,
+            0.3333333333333333
+          ],
+          "manipulation": [
+            0.3333333333333333,
+            1.5
+          ],
+          "settling": [
+            1.55,
+            1.83
+          ]
+        },
+        "methods": {
+          "teacher10": {
+            "by_cutoff_hz": {
+              "15": {
+                "startup": {
+                  "rms_mm": 0.28710496137330827,
+                  "p95_mm": 0.40861941036708727
+                },
+                "manipulation": {
+                  "rms_mm": 0.3690022213764316,
+                  "p95_mm": 0.7775819912455895
+                },
+                "settling": {
+                  "rms_mm": 0.019630047729556878,
+                  "p95_mm": 0.025072946200822413
+                }
+              },
+              "20": {
+                "startup": {
+                  "rms_mm": 0.12904622688689696,
+                  "p95_mm": 0.20073059596082599
+                },
+                "manipulation": {
+                  "rms_mm": 0.21008701830768395,
+                  "p95_mm": 0.44772214251757114
+                },
+                "settling": {
+                  "rms_mm": 0.013334153436947398,
+                  "p95_mm": 0.014977643964288153
+                }
+              },
+              "30": {
+                "startup": {
+                  "rms_mm": 0.03972558001302875,
+                  "p95_mm": 0.06471870924704613
+                },
+                "manipulation": {
+                  "rms_mm": 0.09185075374655957,
+                  "p95_mm": 0.20983433875681956
+                },
+                "settling": {
+                  "rms_mm": 0.008979836329173856,
+                  "p95_mm": 0.010080648266365696
+                }
+              }
+            },
+            "settling_speed_rms_mm_s": 10.769221490288379
+          },
+          "previous": {
+            "by_cutoff_hz": {
+              "15": {
+                "startup": {
+                  "rms_mm": 0.19974159062289953,
+                  "p95_mm": 0.27019343365904247
+                },
+                "manipulation": {
+                  "rms_mm": 0.1840507651850588,
+                  "p95_mm": 0.3664997075948268
+                },
+                "settling": {
+                  "rms_mm": 0.040995754397425865,
+                  "p95_mm": 0.0485314854222171
+                }
+              },
+              "20": {
+                "startup": {
+                  "rms_mm": 0.08360977809576746,
+                  "p95_mm": 0.12479993371582021
+                },
+                "manipulation": {
+                  "rms_mm": 0.11634807110756697,
+                  "p95_mm": 0.2475924770165963
+                },
+                "settling": {
+                  "rms_mm": 0.034153248516832144,
+                  "p95_mm": 0.03961000209937409
+                }
+              },
+              "30": {
+                "startup": {
+                  "rms_mm": 0.026477418297072654,
+                  "p95_mm": 0.034499315408957745
+                },
+                "manipulation": {
+                  "rms_mm": 0.05494034476768421,
+                  "p95_mm": 0.10982485600059887
+                },
+                "settling": {
+                  "rms_mm": 0.028075311784093684,
+                  "p95_mm": 0.03321784648340457
+                }
+              }
+            },
+            "settling_speed_rms_mm_s": 19.402317730951754
+          },
+          "student": {
+            "by_cutoff_hz": {
+              "15": {
+                "startup": {
+                  "rms_mm": 0.18237494238810575,
+                  "p95_mm": 0.2478196897945275
+                },
+                "manipulation": {
+                  "rms_mm": 0.2321255962768315,
+                  "p95_mm": 0.4201804010646645
+                },
+                "settling": {
+                  "rms_mm": 0.04098509144609219,
+                  "p95_mm": 0.04873491656193644
+                }
+              },
+              "20": {
+                "startup": {
+                  "rms_mm": 0.07808055827532916,
+                  "p95_mm": 0.1137708406639038
+                },
+                "manipulation": {
+                  "rms_mm": 0.1422340786769874,
+                  "p95_mm": 0.2789043866978047
+                },
+                "settling": {
+                  "rms_mm": 0.03287052506797537,
+                  "p95_mm": 0.03894347901252191
+                }
+              },
+              "30": {
+                "startup": {
+                  "rms_mm": 0.030207237331033435,
+                  "p95_mm": 0.035732299142060414
+                },
+                "manipulation": {
+                  "rms_mm": 0.07023580062713022,
+                  "p95_mm": 0.14027594536632507
+                },
+                "settling": {
+                  "rms_mm": 0.027036601677312016,
+                  "p95_mm": 0.03133522338816231
+                }
+              }
+            },
+            "settling_speed_rms_mm_s": 85.05186278347544
+          }
+        }
+      }
+    },
+    "delayed_twist": {
+      "vertices": 625,
+      "physics_steps": 555,
+      "duration_s": 1.85,
+      "scene": "delayed_twist",
+      "warmup_steps": 90,
+      "methods": {
+        "teacher10": {
+          "timing": {
+            "p50_ms": 16.132849999848986,
+            "p95_ms": 26.421353800014913,
+            "total_ms": 9710.427252503905,
+            "runs": [
+              {
+                "p50_ms": 14.66234200006511,
+                "p95_ms": 19.798554199951464,
+                "total_ms": 8492.862064010751
+              },
+              {
+                "p50_ms": 17.603357999632863,
+                "p95_ms": 33.04415340007836,
+                "total_ms": 10927.992440997059
+              }
+            ]
+          },
+          "parameters": 113574,
+          "checkpoint_sha256": "2be06733c735120e89ad008b1a79e216290a3026db9b83d5cb6389e06b3c498f",
+          "passes": 10,
+          "dat": true,
+          "free_rollout_rmse_mm": 0.0,
+          "free_final_rmse_mm": 0.0,
+          "peak_grasp_error_mm": 0.0,
+          "ccd": {
+            "poses_checked": 556,
+            "segments_checked": 555,
+            "ccd_max_iterations": 10000,
+            "pose_intersections_frames": 0,
+            "unsafe_committed_frame_segments": 0
+          }
+        },
+        "previous": {
+          "timing": {
+            "p50_ms": 5.9916765001162275,
+            "p95_ms": 10.359492799852884,
+            "total_ms": 3653.652722997549,
+            "runs": [
+              {
+                "p50_ms": 6.507651999982045,
+                "p95_ms": 12.452991199643288,
+                "total_ms": 4062.58954899522
+              },
+              {
+                "p50_ms": 5.47570100025041,
+                "p95_ms": 8.265994400062482,
+                "total_ms": 3244.715896999878
+              }
+            ]
+          },
+          "parameters": 29142,
+          "checkpoint_sha256": "fc057846ce8e4995a0bdd55409cd049647770656a76e59c1f4c841c93a28bb96",
+          "passes": 5,
+          "dat": false,
+          "free_rollout_rmse_mm": 15.244354248046875,
+          "free_final_rmse_mm": 6.687074184417725,
+          "peak_grasp_error_mm": 0.0,
+          "ccd": {
+            "poses_checked": 556,
+            "segments_checked": 555,
+            "ccd_max_iterations": 10000,
+            "pose_intersections_frames": 0,
+            "unsafe_committed_frame_segments": 0
+          }
+        },
+        "student": {
+          "timing": {
+            "p50_ms": 6.376479500204368,
+            "p95_ms": 10.50488439998389,
+            "total_ms": 3835.5133400009436,
+            "runs": [
+              {
+                "p50_ms": 6.246035000003758,
+                "p95_ms": 10.44207609988916,
+                "total_ms": 3758.4919810042265
+              },
+              {
+                "p50_ms": 6.506924000404979,
+                "p95_ms": 10.567692700078622,
+                "total_ms": 3912.5346989976606
+              }
+            ]
+          },
+          "parameters": 29142,
+          "checkpoint_sha256": "425990c3e23a763cc0695391159003f8005d65534d073dbb4219272700117fc1",
+          "passes": 5,
+          "dat": false,
+          "free_rollout_rmse_mm": 16.963930130004883,
+          "free_final_rmse_mm": 7.876466751098633,
+          "peak_grasp_error_mm": 0.0,
+          "ccd": {
+            "poses_checked": 556,
+            "segments_checked": 555,
+            "ccd_max_iterations": 10000,
+            "pose_intersections_frames": 0,
+            "unsafe_committed_frame_segments": 0
+          },
+          "p95_ratio_to_nedo": 0.39759069423528026,
+          "meets_p95_goal": true,
+          "meets_self_collision_goal": true,
+          "refinement_ccd": {
+            "initialization": {
+              "accepted_paths_checked": 555,
+              "unsafe_accepted_paths": 0,
+              "dat_truncations_over_0_01_mm": 0
+            },
+            "updates": {
+              "accepted_paths_checked": 2775,
+              "unsafe_accepted_paths": 0,
+              "dat_truncations_over_0_01_mm": 0
+            },
+            "replay_max_delta_mm": 23.135284423828125
+          }
+        }
+      },
+      "motion_end_s": 1.5,
+      "teacher_simulated_s_at_student_finish": 0.7766666666666667,
+      "jitter": {
+        "windows_s": {
+          "startup": [
+            0.0,
+            0.3333333333333333
+          ],
+          "manipulation": [
+            0.3333333333333333,
+            1.5
+          ],
+          "settling": [
+            1.55,
+            1.83
+          ]
+        },
+        "methods": {
+          "teacher10": {
+            "by_cutoff_hz": {
+              "15": {
+                "startup": {
+                  "rms_mm": 0.2049884565887247,
+                  "p95_mm": 0.2888676183332069
+                },
+                "manipulation": {
+                  "rms_mm": 0.2017022518706016,
+                  "p95_mm": 0.4305148020005746
+                },
+                "settling": {
+                  "rms_mm": 0.02336072104472052,
+                  "p95_mm": 0.03576392182522011
+                }
+              },
+              "20": {
+                "startup": {
+                  "rms_mm": 0.07727825825017531,
+                  "p95_mm": 0.1120499218499127
+                },
+                "manipulation": {
+                  "rms_mm": 0.11775827233670175,
+                  "p95_mm": 0.2526931386994851
+                },
+                "settling": {
+                  "rms_mm": 0.016313285098057566,
+                  "p95_mm": 0.025735668560887225
+                }
+              },
+              "30": {
+                "startup": {
+                  "rms_mm": 0.020543943181504907,
+                  "p95_mm": 0.033134859794458
+                },
+                "manipulation": {
+                  "rms_mm": 0.054831395623396416,
+                  "p95_mm": 0.11631096240629324
+                },
+                "settling": {
+                  "rms_mm": 0.010573636336396611,
+                  "p95_mm": 0.01455421064266281
+                }
+              }
+            },
+            "settling_speed_rms_mm_s": 11.188025709231743
+          },
+          "previous": {
+            "by_cutoff_hz": {
+              "15": {
+                "startup": {
+                  "rms_mm": 0.12583479000386125,
+                  "p95_mm": 0.24737090283918614
+                },
+                "manipulation": {
+                  "rms_mm": 0.12555532553189405,
+                  "p95_mm": 0.2381172168102236
+                },
+                "settling": {
+                  "rms_mm": 0.02660548458922647,
+                  "p95_mm": 0.04145297713515646
+                }
+              },
+              "20": {
+                "startup": {
+                  "rms_mm": 0.047324427611874345,
+                  "p95_mm": 0.07310667484141162
+                },
+                "manipulation": {
+                  "rms_mm": 0.07411435980434163,
+                  "p95_mm": 0.13884301282994815
+                },
+                "settling": {
+                  "rms_mm": 0.01827182416595713,
+                  "p95_mm": 0.024430416243655665
+                }
+              },
+              "30": {
+                "startup": {
+                  "rms_mm": 0.020308152870384812,
+                  "p95_mm": 0.02726953123097576
+                },
+                "manipulation": {
+                  "rms_mm": 0.03801493534271919,
+                  "p95_mm": 0.06818885018965566
+                },
+                "settling": {
+                  "rms_mm": 0.014714659710834941,
+                  "p95_mm": 0.016498323307009115
+                }
+              }
+            },
+            "settling_speed_rms_mm_s": 18.923595169733385
+          },
+          "student": {
+            "by_cutoff_hz": {
+              "15": {
+                "startup": {
+                  "rms_mm": 0.09054422434613033,
+                  "p95_mm": 0.13995336143889603
+                },
+                "manipulation": {
+                  "rms_mm": 0.1353030686330042,
+                  "p95_mm": 0.2467876852806507
+                },
+                "settling": {
+                  "rms_mm": 0.05173952678730125,
+                  "p95_mm": 0.10014919162666319
+                }
+              },
+              "20": {
+                "startup": {
+                  "rms_mm": 0.04260671474003636,
+                  "p95_mm": 0.06166369911593573
+                },
+                "manipulation": {
+                  "rms_mm": 0.08264226826416673,
+                  "p95_mm": 0.15631201961149946
+                },
+                "settling": {
+                  "rms_mm": 0.03171623267731975,
+                  "p95_mm": 0.05316124108104165
+                }
+              },
+              "30": {
+                "startup": {
+                  "rms_mm": 0.02532009926560985,
+                  "p95_mm": 0.03227673306667054
+                },
+                "manipulation": {
+                  "rms_mm": 0.042502682740451006,
+                  "p95_mm": 0.07570229828428224
+                },
+                "settling": {
+                  "rms_mm": 0.021804883344775945,
+                  "p95_mm": 0.03285015179534054
+                }
+              }
+            },
+            "settling_speed_rms_mm_s": 28.641477011043072
+          }
+        }
+      }
+    },
+    "reopen_refold": {
+      "vertices": 441,
+      "physics_steps": 555,
+      "duration_s": 1.85,
+      "scene": "reopen_refold",
+      "warmup_steps": 90,
+      "methods": {
+        "teacher10": {
+          "timing": {
+            "p50_ms": 14.973619499869528,
+            "p95_ms": 22.404627000037173,
+            "total_ms": 8755.82880949537,
+            "runs": [
+              {
+                "p50_ms": 14.898732999881759,
+                "p95_ms": 21.903093800119663,
+                "total_ms": 8655.94216299769
+              },
+              {
+                "p50_ms": 15.048505999857298,
+                "p95_ms": 22.90616019995468,
+                "total_ms": 8855.71545599305
+              }
+            ]
+          },
+          "parameters": 113574,
+          "checkpoint_sha256": "2be06733c735120e89ad008b1a79e216290a3026db9b83d5cb6389e06b3c498f",
+          "passes": 10,
+          "dat": true,
+          "free_rollout_rmse_mm": 0.0,
+          "free_final_rmse_mm": 0.0,
+          "peak_grasp_error_mm": 0.0,
+          "ccd": {
+            "poses_checked": 556,
+            "segments_checked": 555,
+            "ccd_max_iterations": 10000,
+            "pose_intersections_frames": 0,
+            "unsafe_committed_frame_segments": 0
+          }
+        },
+        "previous": {
+          "timing": {
+            "p50_ms": 5.926921500076787,
+            "p95_ms": 8.98764865023622,
+            "total_ms": 3513.2284549986252,
+            "runs": [
+              {
+                "p50_ms": 5.780502000106935,
+                "p95_ms": 8.862741600296427,
+                "total_ms": 3415.1756640012536
+              },
+              {
+                "p50_ms": 6.073341000046639,
+                "p95_ms": 9.112555700176015,
+                "total_ms": 3611.281245995997
+              }
+            ]
+          },
+          "parameters": 29142,
+          "checkpoint_sha256": "fc057846ce8e4995a0bdd55409cd049647770656a76e59c1f4c841c93a28bb96",
+          "passes": 5,
+          "dat": false,
+          "free_rollout_rmse_mm": 39.05131912231445,
+          "free_final_rmse_mm": 24.507230758666992,
+          "peak_grasp_error_mm": 0.0,
+          "ccd": {
+            "poses_checked": 556,
+            "segments_checked": 555,
+            "ccd_max_iterations": 10000,
+            "pose_intersections_frames": 308,
+            "unsafe_committed_frame_segments": 308
+          }
+        },
+        "student": {
+          "timing": {
+            "p50_ms": 5.615832999865233,
+            "p95_ms": 10.488034200079694,
+            "total_ms": 3559.6574260002853,
+            "runs": [
+              {
+                "p50_ms": 5.689439999969181,
+                "p95_ms": 11.82876169982591,
+                "total_ms": 3747.147611998571
+              },
+              {
+                "p50_ms": 5.5422259997612855,
+                "p95_ms": 9.147306700333479,
+                "total_ms": 3372.1672400019997
+              }
+            ]
+          },
+          "parameters": 29142,
+          "checkpoint_sha256": "425990c3e23a763cc0695391159003f8005d65534d073dbb4219272700117fc1",
+          "passes": 5,
+          "dat": false,
+          "free_rollout_rmse_mm": 25.814735412597656,
+          "free_final_rmse_mm": 2.947815179824829,
+          "peak_grasp_error_mm": 0.0,
+          "ccd": {
+            "poses_checked": 556,
+            "segments_checked": 555,
+            "ccd_max_iterations": 10000,
+            "pose_intersections_frames": 0,
+            "unsafe_committed_frame_segments": 0
+          },
+          "p95_ratio_to_nedo": 0.46811911664774836,
+          "meets_p95_goal": true,
+          "meets_self_collision_goal": true,
+          "refinement_ccd": {
+            "initialization": {
+              "accepted_paths_checked": 555,
+              "unsafe_accepted_paths": 0,
+              "dat_truncations_over_0_01_mm": 0
+            },
+            "updates": {
+              "accepted_paths_checked": 2775,
+              "unsafe_accepted_paths": 0,
+              "dat_truncations_over_0_01_mm": 0
+            },
+            "replay_max_delta_mm": 26.103500366210938
+          }
+        }
+      },
+      "motion_end_s": 1.5,
+      "teacher_simulated_s_at_student_finish": 0.7733333333333334,
+      "jitter": {
+        "windows_s": {
+          "startup": [
+            0.0,
+            0.3333333333333333
+          ],
+          "manipulation": [
+            0.3333333333333333,
+            1.5
+          ],
+          "settling": [
+            1.55,
+            1.83
+          ]
+        },
+        "methods": {
+          "teacher10": {
+            "by_cutoff_hz": {
+              "15": {
+                "startup": {
+                  "rms_mm": 0.33334480439791747,
+                  "p95_mm": 0.443270411867886
+                },
+                "manipulation": {
+                  "rms_mm": 0.39847218399214307,
+                  "p95_mm": 0.7392170527342172
+                },
+                "settling": {
+                  "rms_mm": 0.16291890459196723,
+                  "p95_mm": 0.3218866076348125
+                }
+              },
+              "20": {
+                "startup": {
+                  "rms_mm": 0.14852553365623347,
+                  "p95_mm": 0.2319802483698237
+                },
+                "manipulation": {
+                  "rms_mm": 0.23826785485599486,
+                  "p95_mm": 0.4759402000296863
+                },
+                "settling": {
+                  "rms_mm": 0.0889696039146413,
+                  "p95_mm": 0.17922402807650414
+                }
+              },
+              "30": {
+                "startup": {
+                  "rms_mm": 0.05089199270154391,
+                  "p95_mm": 0.09127231474248097
+                },
+                "manipulation": {
+                  "rms_mm": 0.1138291459062408,
+                  "p95_mm": 0.22761388562324184
+                },
+                "settling": {
+                  "rms_mm": 0.03755560795903732,
+                  "p95_mm": 0.08428421552890465
+                }
+              }
+            },
+            "settling_speed_rms_mm_s": 90.92757333014073
+          },
+          "previous": {
+            "by_cutoff_hz": {
+              "15": {
+                "startup": {
+                  "rms_mm": 0.18130908456560949,
+                  "p95_mm": 0.2389872553812819
+                },
+                "manipulation": {
+                  "rms_mm": 0.2861551023605513,
+                  "p95_mm": 0.5558936359753457
+                },
+                "settling": {
+                  "rms_mm": 0.12113647034292294,
+                  "p95_mm": 0.2060391229756412
+                }
+              },
+              "20": {
+                "startup": {
+                  "rms_mm": 0.07555084148231478,
+                  "p95_mm": 0.11081412638180224
+                },
+                "manipulation": {
+                  "rms_mm": 0.15859473427092863,
+                  "p95_mm": 0.30629941506444525
+                },
+                "settling": {
+                  "rms_mm": 0.06854096677837805,
+                  "p95_mm": 0.11192952506051561
+                }
+              },
+              "30": {
+                "startup": {
+                  "rms_mm": 0.02701820031719646,
+                  "p95_mm": 0.03824239180207985
+                },
+                "manipulation": {
+                  "rms_mm": 0.07103470959273103,
+                  "p95_mm": 0.13323352335743222
+                },
+                "settling": {
+                  "rms_mm": 0.03398294736188855,
+                  "p95_mm": 0.04679209598609744
+                }
+              }
+            },
+            "settling_speed_rms_mm_s": 52.33429802249243
+          },
+          "student": {
+            "by_cutoff_hz": {
+              "15": {
+                "startup": {
+                  "rms_mm": 0.15801522894959788,
+                  "p95_mm": 0.22616220701094714
+                },
+                "manipulation": {
+                  "rms_mm": 0.2352257840798394,
+                  "p95_mm": 0.4118058814164252
+                },
+                "settling": {
+                  "rms_mm": 0.1197279913175193,
+                  "p95_mm": 0.16288799239703103
+                }
+              },
+              "20": {
+                "startup": {
+                  "rms_mm": 0.07091468660618633,
+                  "p95_mm": 0.1072786650218506
+                },
+                "manipulation": {
+                  "rms_mm": 0.1354607748359265,
+                  "p95_mm": 0.2463703650594044
+                },
+                "settling": {
+                  "rms_mm": 0.06918872232541956,
+                  "p95_mm": 0.09685336968871208
+                }
+              },
+              "30": {
+                "startup": {
+                  "rms_mm": 0.03180096917438577,
+                  "p95_mm": 0.045337319418448485
+                },
+                "manipulation": {
+                  "rms_mm": 0.06437418036923197,
+                  "p95_mm": 0.1188701291629096
+                },
+                "settling": {
+                  "rms_mm": 0.037933435905996335,
+                  "p95_mm": 0.05473430318186352
+                }
+              }
+            },
+            "settling_speed_rms_mm_s": 107.46451325351171
+          }
+        }
+      }
+    },
+    "diffcloth-flag-cross": {
+      "vertices": 723,
+      "physics_steps": 711,
+      "duration_s": 2.37,
+      "scene": "diffcloth-flag-cross",
+      "warmup_steps": 90,
+      "methods": {
+        "teacher10": {
+          "timing": {
+            "p50_ms": 15.38614600008259,
+            "p95_ms": 23.818050500040044,
+            "total_ms": 11633.279858999686,
+            "runs": [
+              {
+                "p50_ms": 15.862704000028316,
+                "p95_ms": 25.239192000071853,
+                "total_ms": 12104.411103993698
+              },
+              {
+                "p50_ms": 14.909588000136864,
+                "p95_ms": 22.396909000008236,
+                "total_ms": 11162.148614005673
+              }
+            ]
+          },
+          "parameters": 113574,
+          "checkpoint_sha256": "2be06733c735120e89ad008b1a79e216290a3026db9b83d5cb6389e06b3c498f",
+          "passes": 10,
+          "dat": true,
+          "free_rollout_rmse_mm": 0.0,
+          "free_final_rmse_mm": 0.0,
+          "peak_grasp_error_mm": 0.0,
+          "ccd": {
+            "poses_checked": 712,
+            "segments_checked": 711,
+            "ccd_max_iterations": 10000,
+            "pose_intersections_frames": 0,
+            "unsafe_committed_frame_segments": 0
+          },
+          "final_stack": {
+            "reference_overlap_rays": 123,
+            "matched_rays": 122,
+            "match_ratio": 0.991869918699187,
+            "reference_layer_histogram": {
+              "4": 123
+            }
+          }
+        },
+        "previous": {
+          "timing": {
+            "p50_ms": 6.071642500046437,
+            "p95_ms": 11.522519999971337,
+            "total_ms": 4805.6915214995115,
+            "runs": [
+              {
+                "p50_ms": 5.693524999969668,
+                "p95_ms": 10.859516499976962,
+                "total_ms": 4449.740319003467
+              },
+              {
+                "p50_ms": 6.449760000123206,
+                "p95_ms": 12.185523499965711,
+                "total_ms": 5161.642723995556
+              }
+            ]
+          },
+          "parameters": 29142,
+          "checkpoint_sha256": "fc057846ce8e4995a0bdd55409cd049647770656a76e59c1f4c841c93a28bb96",
+          "passes": 5,
+          "dat": false,
+          "free_rollout_rmse_mm": 11.765958786010742,
+          "free_final_rmse_mm": 4.034520149230957,
+          "peak_grasp_error_mm": 0.0,
+          "ccd": {
+            "poses_checked": 712,
+            "segments_checked": 711,
+            "ccd_max_iterations": 10000,
+            "pose_intersections_frames": 0,
+            "unsafe_committed_frame_segments": 0
+          },
+          "final_stack": {
+            "reference_overlap_rays": 123,
+            "matched_rays": 121,
+            "match_ratio": 0.983739837398374,
+            "reference_layer_histogram": {
+              "4": 123
+            }
+          }
+        },
+        "student": {
+          "timing": {
+            "p50_ms": 5.745741499822543,
+            "p95_ms": 9.867097749975073,
+            "total_ms": 4471.9513630072925,
+            "runs": [
+              {
+                "p50_ms": 5.532189999939874,
+                "p95_ms": 8.73581449991434,
+                "total_ms": 4265.175405003447
+              },
+              {
+                "p50_ms": 5.959292999705212,
+                "p95_ms": 10.998381000035806,
+                "total_ms": 4678.727321011138
+              }
+            ]
+          },
+          "parameters": 29142,
+          "checkpoint_sha256": "425990c3e23a763cc0695391159003f8005d65534d073dbb4219272700117fc1",
+          "passes": 5,
+          "dat": false,
+          "free_rollout_rmse_mm": 4.092504501342773,
+          "free_final_rmse_mm": 3.609738349914551,
+          "peak_grasp_error_mm": 0.0,
+          "ccd": {
+            "poses_checked": 712,
+            "segments_checked": 711,
+            "ccd_max_iterations": 10000,
+            "pose_intersections_frames": 0,
+            "unsafe_committed_frame_segments": 0
+          },
+          "final_stack": {
+            "reference_overlap_rays": 123,
+            "matched_rays": 121,
+            "match_ratio": 0.983739837398374,
+            "reference_layer_histogram": {
+              "4": 123
+            }
+          },
+          "p95_ratio_to_nedo": 0.41426974680226175,
+          "meets_p95_goal": true,
+          "meets_self_collision_goal": true,
+          "refinement_ccd": {
+            "initialization": {
+              "accepted_paths_checked": 711,
+              "unsafe_accepted_paths": 0,
+              "dat_truncations_over_0_01_mm": 0
+            },
+            "updates": {
+              "accepted_paths_checked": 3555,
+              "unsafe_accepted_paths": 0,
+              "dat_truncations_over_0_01_mm": 0
+            },
+            "replay_max_delta_mm": 12.726423263549805
+          }
+        }
+      },
+      "motion_end_s": null,
+      "teacher_simulated_s_at_student_finish": 0.91,
+      "jitter": {
+        "windows_s": {
+          "startup": [
+            0.0,
+            0.3333333333333333
+          ],
+          "manipulation": [
+            0.3333333333333333,
+            2.22
+          ],
+          "settling": [
+            2.27,
+            2.35
+          ]
+        },
+        "methods": {
+          "teacher10": {
+            "by_cutoff_hz": {
+              "15": {
+                "startup": {
+                  "rms_mm": 0.18639496065801772,
+                  "p95_mm": 0.43791010153698845
+                },
+                "manipulation": {
+                  "rms_mm": 0.1301921538656172,
+                  "p95_mm": 0.2510645128570716
+                },
+                "settling": {
+                  "rms_mm": 0.0268899232464711,
+                  "p95_mm": 0.04095187861581172
+                }
+              },
+              "20": {
+                "startup": {
+                  "rms_mm": 0.06890624919905754,
+                  "p95_mm": 0.1657796734592927
+                },
+                "manipulation": {
+                  "rms_mm": 0.08315107981239747,
+                  "p95_mm": 0.16088694668532555
+                },
+                "settling": {
+                  "rms_mm": 0.010198653467707501,
+                  "p95_mm": 0.01817218269594769
+                }
+              },
+              "30": {
+                "startup": {
+                  "rms_mm": 0.015913956465218208,
+                  "p95_mm": 0.027218688973671617
+                },
+                "manipulation": {
+                  "rms_mm": 0.041490644640878614,
+                  "p95_mm": 0.08643174740665778
+                },
+                "settling": {
+                  "rms_mm": 0.0016320258664938915,
+                  "p95_mm": 0.0035651016955298423
+                }
+              }
+            },
+            "settling_speed_rms_mm_s": 7.68381126135782
+          },
+          "previous": {
+            "by_cutoff_hz": {
+              "15": {
+                "startup": {
+                  "rms_mm": 0.1258148660322894,
+                  "p95_mm": 0.2576698881882183
+                },
+                "manipulation": {
+                  "rms_mm": 0.1492182657051978,
+                  "p95_mm": 0.34234312447132415
+                },
+                "settling": {
+                  "rms_mm": 0.04149948108260898,
+                  "p95_mm": 0.0558523494624322
+                }
+              },
+              "20": {
+                "startup": {
+                  "rms_mm": 0.05033810447277265,
+                  "p95_mm": 0.08100490734399661
+                },
+                "manipulation": {
+                  "rms_mm": 0.07643729486453991,
+                  "p95_mm": 0.1728134999937565
+                },
+                "settling": {
+                  "rms_mm": 0.026403727479417025,
+                  "p95_mm": 0.03286261145715753
+                }
+              },
+              "30": {
+                "startup": {
+                  "rms_mm": 0.023136150421636054,
+                  "p95_mm": 0.032313050440292305
+                },
+                "manipulation": {
+                  "rms_mm": 0.027786696602756403,
+                  "p95_mm": 0.054223330284512095
+                },
+                "settling": {
+                  "rms_mm": 0.016147708795187732,
+                  "p95_mm": 0.01777408586944432
+                }
+              }
+            },
+            "settling_speed_rms_mm_s": 27.19207343714176
+          },
+          "student": {
+            "by_cutoff_hz": {
+              "15": {
+                "startup": {
+                  "rms_mm": 0.11762386637629259,
+                  "p95_mm": 0.20855702898522904
+                },
+                "manipulation": {
+                  "rms_mm": 0.10068757238285204,
+                  "p95_mm": 0.16969695713689364
+                },
+                "settling": {
+                  "rms_mm": 0.037648464136797746,
+                  "p95_mm": 0.043593004023806614
+                }
+              },
+              "20": {
+                "startup": {
+                  "rms_mm": 0.05280338799899101,
+                  "p95_mm": 0.07133934504715897
+                },
+                "manipulation": {
+                  "rms_mm": 0.05611813733678166,
+                  "p95_mm": 0.093226297649069
+                },
+                "settling": {
+                  "rms_mm": 0.0296553356878249,
+                  "p95_mm": 0.03375760681681295
+                }
+              },
+              "30": {
+                "startup": {
+                  "rms_mm": 0.02769239420930232,
+                  "p95_mm": 0.036486885836242
+                },
+                "manipulation": {
+                  "rms_mm": 0.02829041835087661,
+                  "p95_mm": 0.0418081901115535
+                },
+                "settling": {
+                  "rms_mm": 0.022137877482906316,
+                  "p95_mm": 0.025060460607738606
+                }
+              }
+            },
+            "settling_speed_rms_mm_s": 16.839941134967134
+          }
+        }
+      }
+    },
+    "diffcloth-flag-offset": {
+      "vertices": 949,
+      "physics_steps": 771,
+      "duration_s": 2.5700000000000003,
+      "scene": "diffcloth-flag-offset",
+      "warmup_steps": 90,
+      "methods": {
+        "teacher10": {
+          "timing": {
+            "p50_ms": 16.25058500007981,
+            "p95_ms": 25.329033500156584,
+            "total_ms": 13269.75826000512,
+            "runs": [
+              {
+                "p50_ms": 15.322740000101476,
+                "p95_ms": 21.97402650017466,
+                "total_ms": 12364.324365998982
+              },
+              {
+                "p50_ms": 17.178430000058142,
+                "p95_ms": 28.684040500138508,
+                "total_ms": 14175.192154011256
+              }
+            ]
+          },
+          "parameters": 113574,
+          "checkpoint_sha256": "2be06733c735120e89ad008b1a79e216290a3026db9b83d5cb6389e06b3c498f",
+          "passes": 10,
+          "dat": true,
+          "free_rollout_rmse_mm": 0.0,
+          "free_final_rmse_mm": 0.0,
+          "peak_grasp_error_mm": 0.0,
+          "ccd": {
+            "poses_checked": 772,
+            "segments_checked": 771,
+            "ccd_max_iterations": 10000,
+            "pose_intersections_frames": 0,
+            "unsafe_committed_frame_segments": 0
+          },
+          "final_stack": {
+            "reference_overlap_rays": 76,
+            "matched_rays": 76,
+            "match_ratio": 1.0,
+            "reference_layer_histogram": {
+              "4": 76
+            }
+          }
+        },
+        "previous": {
+          "timing": {
+            "p50_ms": 5.993780000153492,
+            "p95_ms": 9.398831750104364,
+            "total_ms": 4933.455422499719,
+            "runs": [
+              {
+                "p50_ms": 6.193175000134943,
+                "p95_ms": 10.623859500128674,
+                "total_ms": 5177.058038997529
+              },
+              {
+                "p50_ms": 5.794385000172042,
+                "p95_ms": 8.173804000080054,
+                "total_ms": 4689.852806001909
+              }
+            ]
+          },
+          "parameters": 29142,
+          "checkpoint_sha256": "fc057846ce8e4995a0bdd55409cd049647770656a76e59c1f4c841c93a28bb96",
+          "passes": 5,
+          "dat": false,
+          "free_rollout_rmse_mm": 5.486706733703613,
+          "free_final_rmse_mm": 2.3382058143615723,
+          "peak_grasp_error_mm": 0.0,
+          "ccd": {
+            "poses_checked": 772,
+            "segments_checked": 771,
+            "ccd_max_iterations": 10000,
+            "pose_intersections_frames": 1,
+            "unsafe_committed_frame_segments": 2
+          },
+          "final_stack": {
+            "reference_overlap_rays": 76,
+            "matched_rays": 76,
+            "match_ratio": 1.0,
+            "reference_layer_histogram": {
+              "4": 76
+            }
+          }
+        },
+        "student": {
+          "timing": {
+            "p50_ms": 6.060086500156103,
+            "p95_ms": 10.08679074993779,
+            "total_ms": 5058.71199249782,
+            "runs": [
+              {
+                "p50_ms": 6.034552000073745,
+                "p95_ms": 9.94680500002687,
+                "total_ms": 5033.313692004867
+              },
+              {
+                "p50_ms": 6.085621000238461,
+                "p95_ms": 10.226776499848711,
+                "total_ms": 5084.110292990772
+              }
+            ]
+          },
+          "parameters": 29142,
+          "checkpoint_sha256": "425990c3e23a763cc0695391159003f8005d65534d073dbb4219272700117fc1",
+          "passes": 5,
+          "dat": false,
+          "free_rollout_rmse_mm": 3.6526217460632324,
+          "free_final_rmse_mm": 2.5958666801452637,
+          "peak_grasp_error_mm": 0.0,
+          "ccd": {
+            "poses_checked": 772,
+            "segments_checked": 771,
+            "ccd_max_iterations": 10000,
+            "pose_intersections_frames": 0,
+            "unsafe_committed_frame_segments": 1
+          },
+          "final_stack": {
+            "reference_overlap_rays": 76,
+            "matched_rays": 76,
+            "match_ratio": 1.0,
+            "reference_layer_histogram": {
+              "4": 76
+            }
+          },
+          "p95_ratio_to_nedo": 0.3982303845062005,
+          "meets_p95_goal": true,
+          "meets_self_collision_goal": false,
+          "refinement_ccd": {
+            "initialization": {
+              "accepted_paths_checked": 771,
+              "unsafe_accepted_paths": 1,
+              "dat_truncations_over_0_01_mm": 0
+            },
+            "updates": {
+              "accepted_paths_checked": 3855,
+              "unsafe_accepted_paths": 0,
+              "dat_truncations_over_0_01_mm": 0
+            },
+            "replay_max_delta_mm": 15.817208290100098
+          }
+        }
+      },
+      "motion_end_s": null,
+      "teacher_simulated_s_at_student_finish": 0.9833333333333334,
+      "jitter": {
+        "windows_s": {
+          "startup": [
+            0.0,
+            0.3333333333333333
+          ],
+          "manipulation": [
+            0.3333333333333333,
+            2.4200000000000004
+          ],
+          "settling": [
+            2.47,
+            2.5500000000000003
+          ]
+        },
+        "methods": {
+          "teacher10": {
+            "by_cutoff_hz": {
+              "15": {
+                "startup": {
+                  "rms_mm": 0.18679091262000713,
+                  "p95_mm": 0.3922713110690212
+                },
+                "manipulation": {
+                  "rms_mm": 0.07703473052893317,
+                  "p95_mm": 0.15506584647812732
+                },
+                "settling": {
+                  "rms_mm": 0.021509296421577218,
+                  "p95_mm": 0.03484263716550354
+                }
+              },
+              "20": {
+                "startup": {
+                  "rms_mm": 0.07302770806023551,
+                  "p95_mm": 0.15455605329191885
+                },
+                "manipulation": {
+                  "rms_mm": 0.04133112909794993,
+                  "p95_mm": 0.08030608134732889
+                },
+                "settling": {
+                  "rms_mm": 0.008895067252800077,
+                  "p95_mm": 0.014944354927945049
+                }
+              },
+              "30": {
+                "startup": {
+                  "rms_mm": 0.0201242082597103,
+                  "p95_mm": 0.036839638306898834
+                },
+                "manipulation": {
+                  "rms_mm": 0.0172862694310796,
+                  "p95_mm": 0.030799564347211598
+                },
+                "settling": {
+                  "rms_mm": 0.001350875510157381,
+                  "p95_mm": 0.0028029605571893855
+                }
+              }
+            },
+            "settling_speed_rms_mm_s": 5.897368742597746
+          },
+          "previous": {
+            "by_cutoff_hz": {
+              "15": {
+                "startup": {
+                  "rms_mm": 0.1568866022681673,
+                  "p95_mm": 0.27925086752326517
+                },
+                "manipulation": {
+                  "rms_mm": 0.10752226773541204,
+                  "p95_mm": 0.2206584288427917
+                },
+                "settling": {
+                  "rms_mm": 0.06908700698582612,
+                  "p95_mm": 0.08246637131501446
+                }
+              },
+              "20": {
+                "startup": {
+                  "rms_mm": 0.05826260165135051,
+                  "p95_mm": 0.09639650014533789
+                },
+                "manipulation": {
+                  "rms_mm": 0.05311650222407928,
+                  "p95_mm": 0.11215808476236576
+                },
+                "settling": {
+                  "rms_mm": 0.042193498010200906,
+                  "p95_mm": 0.04674765850588429
+                }
+              },
+              "30": {
+                "startup": {
+                  "rms_mm": 0.017050534744290115,
+                  "p95_mm": 0.024212563052553104
+                },
+                "manipulation": {
+                  "rms_mm": 0.02401698545988488,
+                  "p95_mm": 0.041288345223491306
+                },
+                "settling": {
+                  "rms_mm": 0.024167502007689814,
+                  "p95_mm": 0.030366327318976902
+                }
+              }
+            },
+            "settling_speed_rms_mm_s": 30.731561932855826
+          },
+          "student": {
+            "by_cutoff_hz": {
+              "15": {
+                "startup": {
+                  "rms_mm": 0.12052579109315756,
+                  "p95_mm": 0.2266535253417847
+                },
+                "manipulation": {
+                  "rms_mm": 0.08946190232869489,
+                  "p95_mm": 0.16999336424184575
+                },
+                "settling": {
+                  "rms_mm": 0.05218082577562945,
+                  "p95_mm": 0.06422930936321018
+                }
+              },
+              "20": {
+                "startup": {
+                  "rms_mm": 0.052782302981207556,
+                  "p95_mm": 0.07324959293219799
+                },
+                "manipulation": {
+                  "rms_mm": 0.05248025630916471,
+                  "p95_mm": 0.09353747285324084
+                },
+                "settling": {
+                  "rms_mm": 0.03586813376350309,
+                  "p95_mm": 0.041008092799161816
+                }
+              },
+              "30": {
+                "startup": {
+                  "rms_mm": 0.030087991932397862,
+                  "p95_mm": 0.039465502210851856
+                },
+                "manipulation": {
+                  "rms_mm": 0.03235798867023108,
+                  "p95_mm": 0.04522722858973396
+                },
+                "settling": {
+                  "rms_mm": 0.025236703480670582,
+                  "p95_mm": 0.030234658167265466
+                }
+              }
+            },
+            "settling_speed_rms_mm_s": 23.292597872227905
+          }
+        }
+      }
+    },
+    "robot-square": {
+      "vertices": 1089,
+      "physics_steps": 1800,
+      "duration_s": 6.0,
+      "scene": "robot-square",
+      "warmup_steps": 90,
+      "methods": {
+        "teacher10": {
+          "timing": {
+            "p50_ms": 14.630874249974113,
+            "p95_ms": 22.548443749940354,
+            "total_ms": 28176.233701000456,
+            "runs": [
+              {
+                "p50_ms": 15.11551999999483,
+                "p95_ms": 24.11667349986146,
+                "total_ms": 29367.181623001215
+              },
+              {
+                "p50_ms": 14.146228499953395,
+                "p95_ms": 20.98021400001925,
+                "total_ms": 26985.285778999696
+              }
+            ]
+          },
+          "parameters": 113574,
+          "checkpoint_sha256": "2be06733c735120e89ad008b1a79e216290a3026db9b83d5cb6389e06b3c498f",
+          "passes": 10,
+          "dat": true,
+          "free_rollout_rmse_mm": 0.0,
+          "free_final_rmse_mm": 0.0,
+          "peak_grasp_error_mm": 1.6455675312315265e-05,
+          "ccd": {
+            "poses_checked": 1801,
+            "segments_checked": 1800,
+            "ccd_max_iterations": 10000,
+            "pose_intersections_frames": 0,
+            "unsafe_committed_frame_segments": 0
+          },
+          "final_stack": {
+            "probe_count": 49,
+            "layer_count_histogram": {
+              "4": 49
+            },
+            "expected_layer_count": 4,
+            "probes_with_expected_layers": 49,
+            "median_layer_heights_mm": [
+              0.0,
+              8.912676945328712,
+              17.556618080104368,
+              27.12146445984129
+            ],
+            "minimum_layer_gap_mm": 4.352447136812557,
+            "probe_corners_cloth_xz_m": [
+              [
+                -0.235,
+                -0.224
+              ],
+              [
+                -0.063,
+                -0.067
+              ]
+            ]
+          },
+          "table_clearance": {
+            "minimum_vertex_clearance_mm": 1.0195078700780957,
+            "frames_with_vertex_below_support_top": 0
+          }
+        },
+        "previous": {
+          "timing": {
+            "p50_ms": 5.557386749956095,
+            "p95_ms": 9.118433074991117,
+            "total_ms": 10841.519013500489,
+            "runs": [
+              {
+                "p50_ms": 5.578337999963878,
+                "p95_ms": 9.239708200084351,
+                "total_ms": 10940.804822003656
+              },
+              {
+                "p50_ms": 5.536435499948311,
+                "p95_ms": 8.997157949897883,
+                "total_ms": 10742.23320499732
+              }
+            ]
+          },
+          "parameters": 29142,
+          "checkpoint_sha256": "fc057846ce8e4995a0bdd55409cd049647770656a76e59c1f4c841c93a28bb96",
+          "passes": 5,
+          "dat": false,
+          "free_rollout_rmse_mm": 2.221195697784424,
+          "free_final_rmse_mm": 1.0798163414001465,
+          "peak_grasp_error_mm": 1.6455675312315265e-05,
+          "ccd": {
+            "poses_checked": 1801,
+            "segments_checked": 1800,
+            "ccd_max_iterations": 10000,
+            "pose_intersections_frames": 0,
+            "unsafe_committed_frame_segments": 0
+          },
+          "final_stack": {
+            "probe_count": 49,
+            "layer_count_histogram": {
+              "4": 49
+            },
+            "expected_layer_count": 4,
+            "probes_with_expected_layers": 49,
+            "median_layer_heights_mm": [
+              0.0,
+              8.912676945328712,
+              17.74243582517548,
+              27.52424814615506
+            ],
+            "minimum_layer_gap_mm": 4.144290814440065,
+            "probe_corners_cloth_xz_m": [
+              [
+                -0.235,
+                -0.224
+              ],
+              [
+                -0.063,
+                -0.067
+              ]
+            ]
+          },
+          "table_clearance": {
+            "minimum_vertex_clearance_mm": 1.6092874482274144,
+            "frames_with_vertex_below_support_top": 0
+          }
+        },
+        "student": {
+          "timing": {
+            "p50_ms": 5.955642250000892,
+            "p95_ms": 10.673224150059468,
+            "total_ms": 11848.93076800165,
+            "runs": [
+              {
+                "p50_ms": 5.753800499974204,
+                "p95_ms": 9.524288000068282,
+                "total_ms": 11253.731436999033
+              },
+              {
+                "p50_ms": 6.15748400002758,
+                "p95_ms": 11.822160300050653,
+                "total_ms": 12444.13009900427
+              }
+            ]
+          },
+          "parameters": 29142,
+          "checkpoint_sha256": "425990c3e23a763cc0695391159003f8005d65534d073dbb4219272700117fc1",
+          "passes": 5,
+          "dat": false,
+          "free_rollout_rmse_mm": 2.757805347442627,
+          "free_final_rmse_mm": 1.1986219882965088,
+          "peak_grasp_error_mm": 1.6455675312315265e-05,
+          "ccd": {
+            "poses_checked": 1801,
+            "segments_checked": 1800,
+            "ccd_max_iterations": 10000,
+            "pose_intersections_frames": 0,
+            "unsafe_committed_frame_segments": 0
+          },
+          "final_stack": {
+            "probe_count": 49,
+            "layer_count_histogram": {
+              "4": 49
+            },
+            "expected_layer_count": 4,
+            "probes_with_expected_layers": 49,
+            "median_layer_heights_mm": [
+              0.0,
+              8.912676945328712,
+              18.80847134169584,
+              27.96382317359242
+            ],
+            "minimum_layer_gap_mm": 3.347735178838348,
+            "probe_corners_cloth_xz_m": [
+              [
+                -0.235,
+                -0.224
+              ],
+              [
+                -0.063,
+                -0.067
+              ]
+            ]
+          },
+          "table_clearance": {
+            "minimum_vertex_clearance_mm": 1.7726656422019094,
+            "frames_with_vertex_below_support_top": 0
+          },
+          "p95_ratio_to_nedo": 0.4733463767355431,
+          "meets_p95_goal": true,
+          "meets_self_collision_goal": true,
+          "refinement_ccd": {
+            "initialization": {
+              "accepted_paths_checked": 1800,
+              "unsafe_accepted_paths": 0,
+              "dat_truncations_over_0_01_mm": 0
+            },
+            "updates": {
+              "accepted_paths_checked": 9000,
+              "unsafe_accepted_paths": 0,
+              "dat_truncations_over_0_01_mm": 0
+            },
+            "replay_max_delta_mm": 8.856425285339355
+          }
+        }
+      },
+      "teacher_simulated_s_at_student_finish": 2.5733333333333333,
+      "jitter": {
+        "sample_hz": 300.0,
+        "windows_s": {
+          "startup": [
+            0.0,
+            0.3333333333333333
+          ],
+          "manipulation": [
+            0.3333333333333333,
+            5.42
+          ],
+          "settling": [
+            5.47,
+            5.98
+          ]
+        },
+        "pin_margin_s": 0.05,
+        "methods": {
+          "teacher10": {
+            "by_cutoff_hz": {
+              "15": {
+                "startup": {
+                  "rms_mm": 0.19160686307281385,
+                  "p95_mm": 0.4909881194812691
+                },
+                "manipulation": {
+                  "rms_mm": 0.05956546279466829,
+                  "p95_mm": 0.12790443473554816
+                },
+                "settling": {
+                  "rms_mm": 0.01057840117370042,
+                  "p95_mm": 0.03038398170111229
+                }
+              },
+              "20": {
+                "startup": {
+                  "rms_mm": 0.0760278137784444,
+                  "p95_mm": 0.21072930767233633
+                },
+                "manipulation": {
+                  "rms_mm": 0.037916053141255096,
+                  "p95_mm": 0.07325538391823919
+                },
+                "settling": {
+                  "rms_mm": 0.004004200134656355,
+                  "p95_mm": 0.010517232758546205
+                }
+              },
+              "30": {
+                "startup": {
+                  "rms_mm": 0.014649713181143147,
+                  "p95_mm": 0.027528269985429045
+                },
+                "manipulation": {
+                  "rms_mm": 0.01976490185578425,
+                  "p95_mm": 0.032095445311605394
+                },
+                "settling": {
+                  "rms_mm": 0.0006745694132558221,
+                  "p95_mm": 0.0011332566428067644
+                }
+              }
+            },
+            "settling_speed_rms_mm_s": 3.1360076232099297
+          },
+          "previous": {
+            "by_cutoff_hz": {
+              "15": {
+                "startup": {
+                  "rms_mm": 0.1305032153219741,
+                  "p95_mm": 0.303701752303904
+                },
+                "manipulation": {
+                  "rms_mm": 0.05376070181798819,
+                  "p95_mm": 0.11235257866099792
+                },
+                "settling": {
+                  "rms_mm": 0.12064574795582894,
+                  "p95_mm": 0.1391308961257217
+                }
+              },
+              "20": {
+                "startup": {
+                  "rms_mm": 0.05430698674983538,
+                  "p95_mm": 0.11387402040681682
+                },
+                "manipulation": {
+                  "rms_mm": 0.0323415427386892,
+                  "p95_mm": 0.05841875296682253
+                },
+                "settling": {
+                  "rms_mm": 0.05682221839014472,
+                  "p95_mm": 0.06606306733676107
+                }
+              },
+              "30": {
+                "startup": {
+                  "rms_mm": 0.020247760737813376,
+                  "p95_mm": 0.0237154628698283
+                },
+                "manipulation": {
+                  "rms_mm": 0.02028584669581048,
+                  "p95_mm": 0.0302348804337456
+                },
+                "settling": {
+                  "rms_mm": 0.027502860458738156,
+                  "p95_mm": 0.03258162815448162
+                }
+              }
+            },
+            "settling_speed_rms_mm_s": 38.12555254468422
+          },
+          "student": {
+            "by_cutoff_hz": {
+              "15": {
+                "startup": {
+                  "rms_mm": 0.07939554153625089,
+                  "p95_mm": 0.13768744640564345
+                },
+                "manipulation": {
+                  "rms_mm": 0.04651882486690003,
+                  "p95_mm": 0.08405012461666514
+                },
+                "settling": {
+                  "rms_mm": 0.04897113053020669,
+                  "p95_mm": 0.056121282746520444
+                }
+              },
+              "20": {
+                "startup": {
+                  "rms_mm": 0.04617599687885721,
+                  "p95_mm": 0.07234438892059689
+                },
+                "manipulation": {
+                  "rms_mm": 0.03364291929342254,
+                  "p95_mm": 0.05354925474807125
+                },
+                "settling": {
+                  "rms_mm": 0.040098048546973276,
+                  "p95_mm": 0.046362211159492836
+                }
+              },
+              "30": {
+                "startup": {
+                  "rms_mm": 0.026639949265183368,
+                  "p95_mm": 0.041315409227075085
+                },
+                "manipulation": {
+                  "rms_mm": 0.025796276370806302,
+                  "p95_mm": 0.037535994251414656
+                },
+                "settling": {
+                  "rms_mm": 0.032787198058749564,
+                  "p95_mm": 0.03973217606860649
+                }
+              }
+            },
+            "settling_speed_rms_mm_s": 18.116672691444254
+          }
+        }
+      }
+    },
+    "robot-tshirt": {
+      "vertices": 1359,
+      "physics_steps": 1800,
+      "duration_s": 6.0,
+      "scene": "robot-tshirt",
+      "warmup_steps": 90,
+      "methods": {
+        "teacher10": {
+          "timing": {
+            "p50_ms": 14.286799499984681,
+            "p95_ms": 21.53897097489903,
+            "total_ms": 27189.976365998747,
+            "runs": [
+              {
+                "p50_ms": 14.229286499926275,
+                "p95_ms": 20.979034099832457,
+                "total_ms": 27081.219872993417
+              },
+              {
+                "p50_ms": 14.344312500043088,
+                "p95_ms": 22.0989078499656,
+                "total_ms": 27298.732859004078
+              }
+            ]
+          },
+          "parameters": 113574,
+          "checkpoint_sha256": "2be06733c735120e89ad008b1a79e216290a3026db9b83d5cb6389e06b3c498f",
+          "passes": 10,
+          "dat": true,
+          "free_rollout_rmse_mm": 0.0,
+          "free_final_rmse_mm": 0.0,
+          "peak_grasp_error_mm": 0.0004609926910751271,
+          "ccd": {
+            "poses_checked": 1801,
+            "segments_checked": 1800,
+            "ccd_max_iterations": 10000,
+            "pose_intersections_frames": 0,
+            "unsafe_committed_frame_segments": 1
+          },
+          "final_stack": {
+            "reference_overlap_rays": 24,
+            "matched_rays": 23,
+            "match_ratio": 0.9583333333333334,
+            "reference_layer_histogram": {
+              "8": 24
+            }
+          },
+          "table_clearance": {
+            "minimum_vertex_clearance_mm": 4.831320364028224,
+            "frames_with_vertex_below_support_top": 0
+          }
+        },
+        "previous": {
+          "timing": {
+            "p50_ms": 5.625055749931107,
+            "p95_ms": 9.305528525032969,
+            "total_ms": 10982.522486503967,
+            "runs": [
+              {
+                "p50_ms": 5.58424999996987,
+                "p95_ms": 9.663615099964318,
+                "total_ms": 11052.63425000635
+              },
+              {
+                "p50_ms": 5.665861499892344,
+                "p95_ms": 8.947441950101618,
+                "total_ms": 10912.410723001585
+              }
+            ]
+          },
+          "parameters": 29142,
+          "checkpoint_sha256": "fc057846ce8e4995a0bdd55409cd049647770656a76e59c1f4c841c93a28bb96",
+          "passes": 5,
+          "dat": false,
+          "free_rollout_rmse_mm": 4.643675804138184,
+          "free_final_rmse_mm": 4.469034194946289,
+          "peak_grasp_error_mm": 0.0004609926910751271,
+          "ccd": {
+            "poses_checked": 1801,
+            "segments_checked": 1800,
+            "ccd_max_iterations": 10000,
+            "pose_intersections_frames": 1150,
+            "unsafe_committed_frame_segments": 1150
+          },
+          "final_stack": {
+            "reference_overlap_rays": 24,
+            "matched_rays": 22,
+            "match_ratio": 0.9166666666666666,
+            "reference_layer_histogram": {
+              "8": 24
+            }
+          },
+          "table_clearance": {
+            "minimum_vertex_clearance_mm": -9.605567678809157,
+            "frames_with_vertex_below_support_top": 248
+          }
+        },
+        "student": {
+          "timing": {
+            "p50_ms": 5.591674749950926,
+            "p95_ms": 9.479903600038142,
+            "total_ms": 11036.472888996741,
+            "runs": [
+              {
+                "p50_ms": 5.523553499870104,
+                "p95_ms": 9.494448399925657,
+                "total_ms": 10930.73949399809
+              },
+              {
+                "p50_ms": 5.659796000031747,
+                "p95_ms": 9.465358800150625,
+                "total_ms": 11142.206283995392
+              }
+            ]
+          },
+          "parameters": 29142,
+          "checkpoint_sha256": "425990c3e23a763cc0695391159003f8005d65534d073dbb4219272700117fc1",
+          "passes": 5,
+          "dat": false,
+          "free_rollout_rmse_mm": 4.560417175292969,
+          "free_final_rmse_mm": 4.860959529876709,
+          "peak_grasp_error_mm": 0.0004609926910751271,
+          "ccd": {
+            "poses_checked": 1801,
+            "segments_checked": 1800,
+            "ccd_max_iterations": 10000,
+            "pose_intersections_frames": 1150,
+            "unsafe_committed_frame_segments": 1150
+          },
+          "final_stack": {
+            "reference_overlap_rays": 24,
+            "matched_rays": 22,
+            "match_ratio": 0.9166666666666666,
+            "reference_layer_histogram": {
+              "8": 24
+            }
+          },
+          "table_clearance": {
+            "minimum_vertex_clearance_mm": -10.68522945046424,
+            "frames_with_vertex_below_support_top": 106
+          },
+          "p95_ratio_to_nedo": 0.4401279713448605,
+          "meets_p95_goal": true,
+          "meets_self_collision_goal": false,
+          "refinement_ccd": {
+            "initialization": {
+              "accepted_paths_checked": 1800,
+              "unsafe_accepted_paths": 8,
+              "dat_truncations_over_0_01_mm": 0
+            },
+            "updates": {
+              "accepted_paths_checked": 9000,
+              "unsafe_accepted_paths": 4,
+              "dat_truncations_over_0_01_mm": 0
+            },
+            "replay_max_delta_mm": 34.4825325012207
+          }
+        }
+      },
+      "garment": true,
+      "teacher_simulated_s_at_student_finish": 2.4466666666666668,
+      "jitter": {
+        "sample_hz": 300.0,
+        "windows_s": {
+          "startup": [
+            0.0,
+            0.3333333333333333
+          ],
+          "manipulation": [
+            0.3333333333333333,
+            5.42
+          ],
+          "settling": [
+            5.47,
+            5.98
+          ]
+        },
+        "pin_margin_s": 0.05,
+        "methods": {
+          "teacher10": {
+            "by_cutoff_hz": {
+              "15": {
+                "startup": {
+                  "rms_mm": 0.2270005484842042,
+                  "p95_mm": 0.44627935512642586
+                },
+                "manipulation": {
+                  "rms_mm": 0.14905490491753817,
+                  "p95_mm": 0.25909808164829773
+                },
+                "settling": {
+                  "rms_mm": 0.23522824785745777,
+                  "p95_mm": 0.27173235030246795
+                }
+              },
+              "20": {
+                "startup": {
+                  "rms_mm": 0.157746115815134,
+                  "p95_mm": 0.31553611441948404
+                },
+                "manipulation": {
+                  "rms_mm": 0.10246719549886138,
+                  "p95_mm": 0.17455356044002945
+                },
+                "settling": {
+                  "rms_mm": 0.15383182906023787,
+                  "p95_mm": 0.178556150448314
+                }
+              },
+              "30": {
+                "startup": {
+                  "rms_mm": 0.08866144732855032,
+                  "p95_mm": 0.18500560993484846
+                },
+                "manipulation": {
+                  "rms_mm": 0.05984491067760827,
+                  "p95_mm": 0.1031615904673065
+                },
+                "settling": {
+                  "rms_mm": 0.091184709624091,
+                  "p95_mm": 0.10629528723653796
+                }
+              }
+            },
+            "settling_speed_rms_mm_s": 66.11896265534193
+          },
+          "previous": {
+            "by_cutoff_hz": {
+              "15": {
+                "startup": {
+                  "rms_mm": 0.09013775642733796,
+                  "p95_mm": 0.186527605810793
+                },
+                "manipulation": {
+                  "rms_mm": 0.06766956994109709,
+                  "p95_mm": 0.11087277137966252
+                },
+                "settling": {
+                  "rms_mm": 0.06088472163986677,
+                  "p95_mm": 0.06997623471838728
+                }
+              },
+              "20": {
+                "startup": {
+                  "rms_mm": 0.05796555617098789,
+                  "p95_mm": 0.1310292143848438
+                },
+                "manipulation": {
+                  "rms_mm": 0.03901843884504448,
+                  "p95_mm": 0.060890655017260764
+                },
+                "settling": {
+                  "rms_mm": 0.03853768271892267,
+                  "p95_mm": 0.04449622522377126
+                }
+              },
+              "30": {
+                "startup": {
+                  "rms_mm": 0.03334254420134472,
+                  "p95_mm": 0.07629107927377264
+                },
+                "manipulation": {
+                  "rms_mm": 0.02270132316214172,
+                  "p95_mm": 0.03040324889550981
+                },
+                "settling": {
+                  "rms_mm": 0.025314923373335595,
+                  "p95_mm": 0.029837476510065828
+                }
+              }
+            },
+            "settling_speed_rms_mm_s": 22.42126292093995
+          },
+          "student": {
+            "by_cutoff_hz": {
+              "15": {
+                "startup": {
+                  "rms_mm": 0.11651433204585694,
+                  "p95_mm": 0.21989284025257982
+                },
+                "manipulation": {
+                  "rms_mm": 0.06848269494710298,
+                  "p95_mm": 0.12282373200713985
+                },
+                "settling": {
+                  "rms_mm": 0.05289031148421782,
+                  "p95_mm": 0.06298755947397675
+                }
+              },
+              "20": {
+                "startup": {
+                  "rms_mm": 0.06990491145304585,
+                  "p95_mm": 0.14318994851150632
+                },
+                "manipulation": {
+                  "rms_mm": 0.045085748575341096,
+                  "p95_mm": 0.07152194805275662
+                },
+                "settling": {
+                  "rms_mm": 0.038930685532147756,
+                  "p95_mm": 0.047486009479953524
+                }
+              },
+              "30": {
+                "startup": {
+                  "rms_mm": 0.04106761175386968,
+                  "p95_mm": 0.09473096171961681
+                },
+                "manipulation": {
+                  "rms_mm": 0.030574577295635612,
+                  "p95_mm": 0.039377403615297304
+                },
+                "settling": {
+                  "rms_mm": 0.032410662614040645,
+                  "p95_mm": 0.04119375476006818
+                }
+              }
+            },
+            "settling_speed_rms_mm_s": 18.36286768125179
+          }
+        }
+      }
+    },
+    "robot-skirt": {
+      "vertices": 735,
+      "physics_steps": 1200,
+      "duration_s": 4.0,
+      "scene": "robot-skirt",
+      "warmup_steps": 90,
+      "methods": {
+        "teacher10": {
+          "timing": {
+            "p50_ms": 15.799436749944107,
+            "p95_ms": 24.5078197751468,
+            "total_ms": 20206.150575502306,
+            "runs": [
+              {
+                "p50_ms": 15.978531999962797,
+                "p95_ms": 24.7098993501595,
+                "total_ms": 20407.63532499568
+              },
+              {
+                "p50_ms": 15.620341499925416,
+                "p95_ms": 24.305740200134096,
+                "total_ms": 20004.66582600893
+              }
+            ]
+          },
+          "parameters": 113574,
+          "checkpoint_sha256": "2be06733c735120e89ad008b1a79e216290a3026db9b83d5cb6389e06b3c498f",
+          "passes": 10,
+          "dat": true,
+          "free_rollout_rmse_mm": 0.0,
+          "free_final_rmse_mm": 0.0,
+          "peak_grasp_error_mm": 1.706264753216522e-05,
+          "ccd": {
+            "poses_checked": 1201,
+            "segments_checked": 1200,
+            "ccd_max_iterations": 10000,
+            "pose_intersections_frames": 0,
+            "unsafe_committed_frame_segments": 0
+          },
+          "hem_median_lift_mm": 187.8488311767578
+        },
+        "previous": {
+          "timing": {
+            "p50_ms": 5.894363500033251,
+            "p95_ms": 9.84937189999755,
+            "total_ms": 7757.998656495829,
+            "runs": [
+              {
+                "p50_ms": 5.7531914999344735,
+                "p95_ms": 9.570546349777942,
+                "total_ms": 7486.392257996613
+              },
+              {
+                "p50_ms": 6.035535500132028,
+                "p95_ms": 10.128197450217158,
+                "total_ms": 8029.605054995045
+              }
+            ]
+          },
+          "parameters": 29142,
+          "checkpoint_sha256": "fc057846ce8e4995a0bdd55409cd049647770656a76e59c1f4c841c93a28bb96",
+          "passes": 5,
+          "dat": false,
+          "free_rollout_rmse_mm": 110.08588409423828,
+          "free_final_rmse_mm": 143.0216522216797,
+          "peak_grasp_error_mm": 1.706264753216522e-05,
+          "ccd": {
+            "poses_checked": 1201,
+            "segments_checked": 1200,
+            "ccd_max_iterations": 10000,
+            "pose_intersections_frames": 0,
+            "unsafe_committed_frame_segments": 0
+          },
+          "hem_median_lift_mm": 211.8878936767578
+        },
+        "student": {
+          "timing": {
+            "p50_ms": 5.728528500071661,
+            "p95_ms": 8.75530727481646,
+            "total_ms": 7333.937944988747,
+            "runs": [
+              {
+                "p50_ms": 5.785366500049349,
+                "p95_ms": 8.92895229987971,
+                "total_ms": 7407.219153992173
+              },
+              {
+                "p50_ms": 5.671690500093973,
+                "p95_ms": 8.581662249753208,
+                "total_ms": 7260.656735985322
+              }
+            ]
+          },
+          "parameters": 29142,
+          "checkpoint_sha256": "425990c3e23a763cc0695391159003f8005d65534d073dbb4219272700117fc1",
+          "passes": 5,
+          "dat": false,
+          "free_rollout_rmse_mm": 103.08926391601562,
+          "free_final_rmse_mm": 100.77383422851562,
+          "peak_grasp_error_mm": 1.706264753216522e-05,
+          "ccd": {
+            "poses_checked": 1201,
+            "segments_checked": 1200,
+            "ccd_max_iterations": 10000,
+            "pose_intersections_frames": 0,
+            "unsafe_committed_frame_segments": 0
+          },
+          "hem_median_lift_mm": 197.77996826171875,
+          "p95_ratio_to_nedo": 0.35724545696615384,
+          "meets_p95_goal": true,
+          "meets_self_collision_goal": true,
+          "refinement_ccd": {
+            "initialization": {
+              "accepted_paths_checked": 1200,
+              "unsafe_accepted_paths": 0,
+              "dat_truncations_over_0_01_mm": 0
+            },
+            "updates": {
+              "accepted_paths_checked": 6000,
+              "unsafe_accepted_paths": 0,
+              "dat_truncations_over_0_01_mm": 0
+            },
+            "replay_max_delta_mm": 234.17703247070312
+          }
+        }
+      },
+      "lift": {
+        "mesh_source": "https://github.com/Dolorousrtur/HOOD#download-data",
+        "archive_member": "hood_data/aux_data/garment_meshes/hood/longskirt.obj",
+        "mesh_sha256": "8428c675681cc8c97955142e4d8db6f216c71a99bc9b03dce75df6124e0fe421",
+        "original_vertices": 7755,
+        "vertices": 735,
+        "faces": 1414,
+        "grasp_vertex_ids": [
+          [
+            378,
+            379,
+            587,
+            669
+          ],
+          [
+            383,
+            411,
+            412,
+            453
+          ]
+        ],
+        "grasp_sites": [
+          669,
+          383
+        ],
+        "skirt_length_m": 0.5657485127449036,
+        "target_lift_m": 0.19,
+        "lift_start_s": 0.65,
+        "hold_start_s": 1.8,
+        "end_s": 4.0
+      },
+      "teacher_simulated_s_at_student_finish": 1.3833333333333333,
+      "jitter": {
+        "sample_hz": 300.0,
+        "windows_s": {
+          "startup": [
+            0.0,
+            0.65
+          ],
+          "manipulation": [
+            0.65,
+            1.8
+          ],
+          "settling": [
+            1.85,
+            3.98
+          ]
+        },
+        "pin_margin_s": 0.05,
+        "methods": {
+          "teacher10": {
+            "by_cutoff_hz": {
+              "15": {
+                "startup": {
+                  "rms_mm": 0.08951587706237113,
+                  "p95_mm": 0.14456059810366803
+                },
+                "manipulation": {
+                  "rms_mm": 0.03199260930384627,
+                  "p95_mm": 0.057043618707085124
+                },
+                "settling": {
+                  "rms_mm": 0.0005255910005000563,
+                  "p95_mm": 0.0013212212023051392
+                }
+              },
+              "20": {
+                "startup": {
+                  "rms_mm": 0.039510776061967796,
+                  "p95_mm": 0.06467687633214968
+                },
+                "manipulation": {
+                  "rms_mm": 0.015805497439655432,
+                  "p95_mm": 0.03125688567938501
+                },
+                "settling": {
+                  "rms_mm": 0.0002768390174670858,
+                  "p95_mm": 0.0006479550786284452
+                }
+              },
+              "30": {
+                "startup": {
+                  "rms_mm": 0.014609686378082631,
+                  "p95_mm": 0.023771955617350012
+                },
+                "manipulation": {
+                  "rms_mm": 0.005574658879875774,
+                  "p95_mm": 0.01192116137391225
+                },
+                "settling": {
+                  "rms_mm": 0.00013042344147099017,
+                  "p95_mm": 0.000279616881439898
+                }
+              }
+            },
+            "settling_speed_rms_mm_s": 5.658512686011665,
+            "tail_hold": {
+              "speed_rms_mm_s": 0.22417647521783657,
+              "max_final_pose_deviation_mm": 0.11003282367675107
+            }
+          },
+          "previous": {
+            "by_cutoff_hz": {
+              "15": {
+                "startup": {
+                  "rms_mm": 0.10514153107172544,
+                  "p95_mm": 0.13276168499472224
+                },
+                "manipulation": {
+                  "rms_mm": 0.09588138198558402,
+                  "p95_mm": 0.12075571634660608
+                },
+                "settling": {
+                  "rms_mm": 0.11353501142579685,
+                  "p95_mm": 0.13607835336953789
+                }
+              },
+              "20": {
+                "startup": {
+                  "rms_mm": 0.0496728453157734,
+                  "p95_mm": 0.0639686167742085
+                },
+                "manipulation": {
+                  "rms_mm": 0.047981645253784955,
+                  "p95_mm": 0.06071288866749436
+                },
+                "settling": {
+                  "rms_mm": 0.054446927721652105,
+                  "p95_mm": 0.0663298877948649
+                }
+              },
+              "30": {
+                "startup": {
+                  "rms_mm": 0.020244438603984744,
+                  "p95_mm": 0.025543552331913535
+                },
+                "manipulation": {
+                  "rms_mm": 0.019071599898700515,
+                  "p95_mm": 0.022826401078858475
+                },
+                "settling": {
+                  "rms_mm": 0.020135565845318084,
+                  "p95_mm": 0.024015878332424672
+                }
+              }
+            },
+            "settling_speed_rms_mm_s": 83.04732116738559,
+            "tail_hold": {
+              "speed_rms_mm_s": 89.42213200412651,
+              "max_final_pose_deviation_mm": 16.83693134664028
+            }
+          },
+          "student": {
+            "by_cutoff_hz": {
+              "15": {
+                "startup": {
+                  "rms_mm": 0.0854737765896428,
+                  "p95_mm": 0.1285625857063972
+                },
+                "manipulation": {
+                  "rms_mm": 0.07289919772492903,
+                  "p95_mm": 0.08975042344250213
+                },
+                "settling": {
+                  "rms_mm": 0.077050121389477,
+                  "p95_mm": 0.09524877900963664
+                }
+              },
+              "20": {
+                "startup": {
+                  "rms_mm": 0.04715911516893325,
+                  "p95_mm": 0.06449180592345954
+                },
+                "manipulation": {
+                  "rms_mm": 0.044453729319972025,
+                  "p95_mm": 0.05305737857151861
+                },
+                "settling": {
+                  "rms_mm": 0.04463277714673748,
+                  "p95_mm": 0.052922006444410086
+                }
+              },
+              "30": {
+                "startup": {
+                  "rms_mm": 0.025196795198938315,
+                  "p95_mm": 0.032355041769628966
+                },
+                "manipulation": {
+                  "rms_mm": 0.024566212115840175,
+                  "p95_mm": 0.027291954954938566
+                },
+                "settling": {
+                  "rms_mm": 0.024754460848513758,
+                  "p95_mm": 0.028367741899450814
+                }
+              }
+            },
+            "settling_speed_rms_mm_s": 78.06894265174289,
+            "tail_hold": {
+              "speed_rms_mm_s": 83.73630715254649,
+              "max_final_pose_deviation_mm": 25.273982860014492
+            }
+          }
+        },
+        "tail_hold_window_s": [
+          3.5,
+          3.98
+        ]
+      }
+    }
+  }
+}

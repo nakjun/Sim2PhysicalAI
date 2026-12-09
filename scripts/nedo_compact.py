@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "outputs" / "nedo-compact"
 GRASP_TOLERANCE_M = 0.00002
 PROJECTION_ROUNDOFF_M = 8 * np.finfo(np.float32).eps
+LEARNED_REFINEMENTS = 5
 
 
 def load_optimizer(checkpoint, device="cuda"):
@@ -28,6 +29,9 @@ def load_optimizer(checkpoint, device="cuda"):
         raise ValueError("The step floor must be within the compact solver's 1.5 mm budget")
     network.minimum_step_m = minimum
     network.physical_iterations = state.get("physical_iterations")
+    network.inertial_blend = float(state.get("inertial_blend", 0.))
+    if not 0. <= network.inertial_blend <= 1.:
+        raise ValueError("The inertial blend must be within [0, 1]")
     return network
 
 
@@ -82,14 +86,14 @@ class CapturedUpdate:
 
 class IterativeCloth:
     def __init__(self, rest, faces, targets, masks, *, initial_network=None, commit_frames=None, active_grasps=None,
-                 settle_frames=None):
+                 settle_frames=None, enable_dat=True):
         from nedo.state import Control
 
         rest = torch.as_tensor(rest, dtype=torch.float32)
         faces = torch.as_tensor(faces, dtype=torch.long)
         masks = np.broadcast_to(masks, targets.shape[:2])
         initial_mask = torch.as_tensor(masks[0].copy(), dtype=torch.bool)
-        settings = SimpleNamespace(device="cuda", iterations=10, max_scale=0.0015)
+        settings = SimpleNamespace(device="cuda", iterations=10, max_scale=0.0015, dat=enable_dat)
         self.solver, *_ = make_fold_problem(settings, surface=(rest, faces, initial_mask), network=initial_network)
         self.initial_network = self.solver.network
         self.native_update = self.solver.network_update
@@ -202,6 +206,10 @@ class IterativeCloth:
             if key not in self.captured:
                 self.captured[key] = CapturedUpdate(solver.inference_network(), minimum_log_scale)
             solver.network_update = self.captured[key]
+            if solver.start_from_committed and solver.network_update.graph is None:
+                initial = solver.model.rest[None]
+                solver.network_update({"gradient": torch.zeros_like(initial), "history": model.initial_history(initial),
+                                       "pinned": solver.model.pinned, "graph": solver.graph})
         elif minimum_log_scale is not None:
             def update_with_floor(inputs):
                 return lift_step_scale(*self.native_update(inputs), minimum_log_scale)
@@ -337,3 +345,20 @@ class IterativeCloth:
         trace_data = list(solver.trace)
         solver.trace.clear()
         return np.asarray(timings), (np.asarray(poses), trace_data)
+
+
+class FiveUpdateCloth(IterativeCloth):
+    """Use five shared learned updates on each committed state."""
+
+    def __init__(self, rest, faces, targets, masks, network):
+        if getattr(network, "physical_iterations", None) != LEARNED_REFINEMENTS:
+            raise ValueError("The student must have a five-update checkpoint")
+        super().__init__(rest, faces, targets, masks, initial_network=network, enable_dat=False)
+        self.solver.start_from_committed = True
+        self.solver.inertial_blend = network.inertial_blend
+
+    def run(self, network=None, iterations=LEARNED_REFINEMENTS, *, dat=False, trace=False, capture_update=False):
+        if (network is not None and network is not self.initial_network) or iterations != LEARNED_REFINEMENTS or dat:
+            raise ValueError("Five-update inference uses only the supplied weights and has no DAT")
+        return super().run(self.initial_network, LEARNED_REFINEMENTS, dat=False, trace=trace,
+                           capture_update=capture_update)

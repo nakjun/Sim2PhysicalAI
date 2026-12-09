@@ -45,17 +45,21 @@ def write_gif(video, output):
     temporary.replace(output)
 
 
-def render(scene, data_dir, output, *, single_pass=False):
-    fps = 15 if single_pass and output.suffix.lower() == ".gif" else FPS
-    candidate = "student" if single_pass else "compact5"
-    labels = ({"teacher10": "GT / NeDO 10 + DAT", "student": "Pred / Ours 1 pass"} if single_pass else LABELS)
-    source = "rollout.npz" if single_pass else "robot_compact.npz"
+def render(scene, data_dir, output, *, mixed=False):
+    fps = 15 if mixed and output.suffix.lower() == ".gif" else FPS
+    candidate = "student" if mixed else "compact5"
+    metrics = read_json(data_dir / "metrics.json")
+    report = metrics["methods"]
+    labels = LABELS
+    if mixed:
+        passes = report[candidate]["passes"]
+        count = "1 pass" if passes == 1 else f"{passes} updates"
+        labels = {"teacher10": "GT / NeDO 10 + DAT", candidate: f"Pred / Ours {count}"}
+    source = "rollout.npz" if mixed else "robot_compact.npz"
     with np.load(data_dir / source) as data:
         time, qpos, rest, faces = (data[key] for key in ("time_s", "qpos", "rest", "faces"))
         poses = {label: data[label + "_positions"] for label in labels}
         wall = {label: data[label + "_wall_s"] for label in labels}
-    metrics = read_json(data_dir / "metrics.json")
-    report = metrics["methods"]
     garment = "garment" in metrics
     lift = metrics.get("lift")
     scene_type = "skirt" if lift is not None else ("tshirt" if garment else "sheet")
@@ -136,7 +140,7 @@ def render(scene, data_dir, output, *, single_pass=False):
                         draw.text((x + 650, 121), f"{time[frame]:.2f} s simulated", font=body, fill=INK, anchor="ra")
                         draw.text((x, 625), action_at(time[frame], garment, lift), font=body, fill=INK)
                         p95 = report[label]["timing"]["p95_ms"]
-                        params = f"     {report[label]['parameters']:,} params" if single_pass else ""
+                        params = f"     {report[label]['parameters']:,} params" if mixed else ""
                         draw.text((x, 657), f"Solver elapsed  {elapsed:.2f} s     Step p95  {p95:.2f} ms{params}",
                                   font=body, fill=INK)
                         count_pose, count_path = (np.searchsorted(hits, frame, side="right") for hits in audits[label].values())
@@ -182,11 +186,11 @@ def main():
     parser.add_argument("--scene", type=Path, default=ROBOT)
     parser.add_argument("--data", type=Path, default=OUTPUT)
     parser.add_argument("--output", type=Path, default=OUTPUT / "nedo-v0.10-robot-fold.gif")
-    parser.add_argument("--single-pass", action="store_true", help="Render the mixed-data one-pass benchmark")
+    parser.add_argument("--mixed", "--single-pass", action="store_true", help="Render the mixed-data benchmark")
     args = parser.parse_args()
     if args.output.suffix.lower() not in {".gif", ".mp4"}:
         parser.error("Output extension must be .gif or .mp4")
-    render(args.scene, args.data, args.output, single_pass=args.single_pass)
+    render(args.scene, args.data, args.output, mixed=args.mixed)
 
 
 if __name__ == "__main__":
