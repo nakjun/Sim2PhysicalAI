@@ -9,6 +9,7 @@ from time import perf_counter
 import numpy as np
 import torch
 from torch.nn import functional as F
+from torch.utils.checkpoint import checkpoint
 
 from benchmark_nedo_compact import PUBLIC, make_case, startup_quality
 from evaluate_nedo_endtoend import archive
@@ -21,6 +22,7 @@ TRAIN = ("r09_g01", "r13_g02", "diffcloth-fabric-cross", "diffcloth-fabric-offse
          "codim-mat-offset", "garmentcode-shirt-offset", "garmentcode-dress-oblique")
 VALIDATION = ("r13_g04", "codim-sheet-cross", "codim-sheet-offset")
 ITERATIONS = 5
+RECOMPUTE_VERTEX_THRESHOLD = 2048
 
 
 def residual_backward(forward, proxy):
@@ -48,6 +50,12 @@ def window_loss(sim, model, reference, start, horizon, seed=None, sequence_loss=
     minimum = log(model.minimum_step_m) if model.minimum_step_m else None
     terms = []
     positions = [pos] if sequence_loss is not None else None
+    recompute = len(sim.rest) >= RECOMPUTE_VERTEX_THRESHOLD and torch.is_grad_enabled()
+
+    def neural_update(gradient, last_gradient, last_update, log_scale, fixed):
+        history = History(last_gradient, last_update, log_scale)
+        return model(gradient=gradient, history=history, pinned=fixed, graph=solver.graph)
+
     for frame in range(start + 1, start + horizon + 1):
         fixed, ids, control = sim.controls[frame - 1]
         solver.model.pinned.copy_(fixed)
@@ -60,8 +68,12 @@ def window_loss(sim, model, reference, start, horizon, seed=None, sequence_loss=
         for _ in range(ITERATIONS):
             state.candidate = candidate.detach()
             inputs = solver.network_inputs(state, state.candidate)
-            differentiable = inputs | {"history": history, "pinned": fixed}
-            update, proposed_history = model(**differentiable)
+            if recompute:
+                update, proposed_history = checkpoint(neural_update, inputs["gradient"], history.last_gradient,
+                                                      history.last_update, history.log_scale, fixed, use_reentrant=False)
+            else:
+                differentiable = inputs | {"history": history, "pinned": fixed}
+                update, proposed_history = model(**differentiable)
             if minimum is not None:
                 update, proposed_history = lift_step_scale(update, proposed_history, minimum)
             scale = proposed_history.log_scale.clamp_max(solver.max_log_scale)

@@ -78,8 +78,13 @@ def main():
     rng = np.random.default_rng(args.seed)
     manifest = json.loads((args.dataset or args.output / "dataset.json").read_text(encoding="utf-8"))
     args.output.mkdir(parents=True, exist_ok=True)
-    selected = {key: [Episode(row, args.device) for row in manifest["episodes"]
-                      if row["split"] == key and row.get("eligible", True)] for key in ("train", "validation")}
+    selected = {}
+    for split in ("train", "validation"):
+        eligible = {row["name"]: row for row in manifest["episodes"] if row["split"] == split and row.get("eligible", True)}
+        names = manifest.get(f"{split}_episodes", list(eligible))
+        if len(set(names)) != len(names) or any(name not in eligible for name in names):
+            raise ValueError(f"The manifest contains duplicate or ineligible {split} episode names")
+        selected[split] = [Episode(eligible[name], args.device) for name in names]
     if not all(selected.values()):
         raise ValueError("The manifest must contain eligible train and validation episodes")
     train, valid = selected["train"], selected["validation"]

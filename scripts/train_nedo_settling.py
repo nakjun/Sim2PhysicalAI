@@ -45,13 +45,21 @@ def scene_for(case, entries, split):
     return sim, geometry, teacher
 
 
-def draw_windows(geometry, horizon, epoch, rng):
+def draw_windows(geometry, horizon, epoch, rng, *, mixed=False):
     end = len(geometry["time_s"]) - horizon - 1
     phase = phases(geometry)
     startup = int(rng.integers(0, min(end, 50) + 1))
     if phase is None:
+        if mixed and end > 50:
+            return [(startup, "startup"), (int(rng.integers(50, end + 1)), "manipulation")]
         return [(startup, "startup")]
     release = int(np.flatnonzero(phase == "settle")[0])
+    if not np.any(phase == "handoff"):
+        motion = np.flatnonzero(phase == "manipulation")
+        motion_start = int(rng.choice(motion)) if len(motion) else startup
+        settle_low = min(max(1, release - 8), end)
+        settle = int(rng.integers(settle_low, end + 1))
+        return [(min(motion_start, end), "manipulation"), (settle, "settling")]
     handoff = int(np.flatnonzero(phase == "handoff")[0])
     event = handoff if epoch % 2 == 0 else startup
     settle = np.clip(release + rng.integers(-18, 12), 0, end)
@@ -111,7 +119,7 @@ def teacher_branch(sim, reference, start, horizon, seed):
     return result
 
 
-def settling_loss(pred, ref, free, weights, kernel, spectral_weight, collision_weight):
+def settling_loss(pred, ref, free, weights, kernel, spectral_weight, collision_weight, support_y=SUPPORT_Y_M):
     residual = (pred - ref) * 1000
     result = residual.new_zeros(())
     stable = free.all(dim=0)
@@ -126,10 +134,10 @@ def settling_loss(pred, ref, free, weights, kernel, spectral_weight, collision_w
         result = result + .25 * spectral_weight * F.smooth_l1_loss(
             velocity_error, torch.zeros_like(velocity_error), beta=.10)
 
-    if collision_weight:
+    if collision_weight and support_y is not None:
         inside = (pred[..., 0] >= -.35) & (pred[..., 0] <= 0) & (pred[..., 2].abs() <= .335)
-        active = free & inside & (ref[..., 1] >= SUPPORT_Y_M - 1e-5)
-        depth_mm = ((SUPPORT_Y_M - pred[..., 1]) * 1000).relu() * active
+        active = free & inside & (ref[..., 1] >= support_y - 1e-5)
+        depth_mm = ((support_y - pred[..., 1]) * 1000).relu() * active
         support = depth_mm.mean() + .25 * depth_mm.amax()
         result = result + collision_weight * support
     return result
@@ -157,18 +165,18 @@ def near_layers(reference, rest):
     return source[close], neighbor[close]
 
 
-def window_objective(sim, reference, start, horizon, phase, spectral, contacts):
+def window_objective(sim, reference, start, horizon, phase, spectral, contacts, support_y=SUPPORT_Y_M):
     free = torch.as_tensor(~sim.masks[start:start + horizon + 1], device="cuda")
     area = rest_area_weights(sim.rest, sim.faces, np.ones(len(sim.rest), dtype=bool))
     weights = torch.as_tensor(area, device="cuda", dtype=torch.float32)
     coefficients = -firwin(15, 20, fs=300)
     coefficients[len(coefficients) // 2] += 1
     kernel = torch.as_tensor(coefficients, device="cuda", dtype=torch.float32).view(1, 1, -1)
-    phase_weight = {"startup": .15, "handoff": .40, "settling": 1.0}[phase]
+    phase_weight = {"startup": .15, "handoff": .40, "manipulation": .40, "settling": 1.0}[phase]
     pairs = near_layers(reference[start + horizon // 2], sim.solver.model.rest) if contacts else None
 
     def evaluate(pred, teacher):
-        return (settling_loss(pred, teacher, free, weights, kernel, spectral * phase_weight, contacts)
+        return (settling_loss(pred, teacher, free, weights, kernel, spectral * phase_weight, contacts, support_y)
                 + contacts * .50 * layer_gap_loss(pred, teacher, free, pairs))
 
     return evaluate
@@ -269,7 +277,8 @@ def main():
     rng = np.random.default_rng(612)
     args.output.mkdir(parents=True, exist_ok=True)
     torch.set_float32_matmul_precision("high")
-    entries = {r["name"]: r for r in json.loads(args.dataset.read_text(encoding="utf-8"))["episodes"] if r.get("eligible")}
+    manifest = json.loads(args.dataset.read_text(encoding="utf-8"))
+    entries = {r["name"]: r for r in manifest["episodes"] if r.get("eligible")}
     validation = validation_scenes(entries)
     if args.phase == "select":
         select_checkpoint(args.start, validation, args.output)
@@ -278,13 +287,18 @@ def main():
     if args.phase == "probe-floor":
         probe_scale_floor(model, validation, args.output)
         return
-    training = [scene_for(case, entries, "train") for case in TRAIN]
+    mixed = "train_episodes" in manifest
+    train_names = tuple(manifest.get("train_episodes", TRAIN))
+    if not train_names or len(set(train_names)) != len(train_names) or any(
+            name not in entries or entries[name]["split"] != "train" for name in train_names):
+        raise ValueError("The training manifest must list unique eligible training episodes")
+    training = None if mixed else [scene_for(case, entries, "train") for case in train_names]
     baseline = torch.load(args.start, map_location="cpu", weights_only=True)
     model.minimum_step_m = args.floor_mm * .001
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=0.)
     report = {"base_sha256": sha256(args.start.read_bytes()).hexdigest(), "dataset_sha256": sha256(args.dataset.read_bytes()).hexdigest(),
               "steps_per_physics_frame": ITERATIONS, "minimum_step_mm": args.floor_mm, "lr": args.lr, "seed": 612,
-              "train": TRAIN, "validation": VALIDATION, "stage_epochs": args.epochs, "epochs": []}
+              "train": train_names, "validation": VALIDATION, "stage_epochs": args.epochs, "epochs": []}
     initial, rows = verify(model, validation)
     report["initial_validation"] = {"score": initial, "cases": rows}
     write_json(args.output / "training.json", report)
@@ -304,9 +318,10 @@ def main():
             options = {"horizon": horizon, "spectral_weight": spectral, "contact_weight": contacts}
             values = []
             branches = 0
-            for order, index in enumerate(rng.permutation(len(training))):
-                sim, geometry, reference = training[index]
-                for start, phase in draw_windows(geometry, horizon, epoch, rng):
+            for order, index in enumerate(rng.permutation(len(train_names))):
+                sim, geometry, reference = (scene_for(train_names[index], entries, "train") if mixed else training[index])
+                support_y = None if mixed and geometry.get("floor_m", SUPPORT_Y_M) < -1 else SUPPORT_Y_M
+                for start, phase in draw_windows(geometry, horizon, epoch, rng, mixed=mixed):
                     seed, target = None, reference
                     if stage == "contact" and phase == "settling" and order % 3 == stage_epoch % 3:
                         model.eval()
@@ -314,7 +329,7 @@ def main():
                         target = teacher_branch(sim, reference, start, horizon, seed)
                         branches += 1
                     model.train()
-                    objective = (window_objective(sim, target, start, horizon, phase, spectral, contacts)
+                    objective = (window_objective(sim, target, start, horizon, phase, spectral, contacts, support_y)
                                  if spectral or contacts else None)
                     optimizer.zero_grad(set_to_none=True)
                     loss = window_loss(sim, model, target, start, horizon, seed, sequence_loss=objective)

@@ -47,7 +47,8 @@ def make_case(name, entries, handoff_only=False, retry_grasps=False, adaptive_sc
     entry = entries[name]
     episode = Episode(entry, "cpu")
     raw = archive(ROOT / entry["path"])
-    public = "phase" in raw and "grip_ids" in raw
+    has_phase = "phase" in raw and "phase_names" in raw
+    public = has_phase and "grip_ids" in raw and "guide_reference" in raw
     targets = committed_guides(raw) if public else episode.targets.numpy()
     commits = None
     if adaptive_screen:
@@ -59,14 +60,23 @@ def make_case(name, entries, handoff_only=False, retry_grasps=False, adaptive_sc
     geometry = {"time_s": raw["time_s"], "spec": {"title": name, "vertices": len(raw["rest"])},
                 "grip": raw.get("grip", np.zeros(len(raw["rest"]), dtype=bool)),
                 "base": raw["rest"][:, 0] <= 0}
-    if public:
-        geometry["guide_reference"] = raw["guide_reference"]
+    if has_phase:
         geometry["phase"] = raw["phase"]
         geometry["phase_names"] = raw["phase_names"]
+    if "active_grasp" in raw:
+        active = np.broadcast_to(raw["active_grasp"].astype(bool), targets.shape[:2])
+        if np.any(active & ~masks):
+            raise ValueError(f"An active grasp is missing its boundary condition in {name}")
+        geometry["active_grasp"] = active
+    elif public:
         geometry["active_grasp"] = grasp_mask(raw)
     elif geometry["grip"].any():
         geometry["active_grasp"] = geometry["grip"] & np.broadcast_to(masks, targets.shape[:2])
-    settle = (geometry["phase_names"][geometry["phase"]] == "settle" if public else None)
+    if public:
+        geometry["guide_reference"] = raw["guide_reference"]
+    if "floor_m" in raw:
+        geometry["floor_m"] = float(raw["floor_m"])
+    settle = (geometry["phase_names"][geometry["phase"]] == "settle" if has_phase else None)
     sim = IterativeCloth(raw["rest"], raw["faces"], targets, masks, commit_frames=commits,
                          active_grasps=geometry.get("active_grasp") if retry_grasps else None, settle_frames=settle)
     return sim, geometry
