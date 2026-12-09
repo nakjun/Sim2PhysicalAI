@@ -10,7 +10,7 @@ from runner import ARCHIVE, CASES, METHODS, OUT, scene
 from benchmark_nedo_robot_compact import robot_jitter
 from build_public_double_folds import layer_check
 from run_nedo_robot_demo import support_clearance
-from run_nedo_robot_four_layer import probe_columns
+from run_nedo_robot_four_layer import probe_columns, stack_summary
 
 
 def audit_sample_steps(mesh, poses, sample):
@@ -42,6 +42,11 @@ def quality(case, data, poses, reference, fixture):
         columns = probe_columns(poses[-1], faces, (-.237, -.177), (-.061, .112))
         report["stack_matching_columns"] = sum(len(y) == 2 for y in columns)
         report["stack_checked_columns"] = len(columns)
+    elif case == "robot-square":
+        stack = stack_summary(poses[-1], faces, after_first=False)
+        report["stack_matching_columns"] = stack["probes_with_expected_layers"]
+        report["stack_checked_columns"] = stack["probe_count"]
+        report.update(support_clearance({"positions": poses}, fixture["fixture"]))
     elif case == "robot-tshirt":
         with np.load(ARCHIVE / case / "rollout.npz") as archived:
             guide = archived["guide_reference"][-1]

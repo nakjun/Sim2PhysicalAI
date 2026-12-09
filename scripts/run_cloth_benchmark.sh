@@ -3,7 +3,7 @@ set -euo pipefail
 
 usage() {
     echo 'Usage: bash scripts/run_cloth_benchmark.sh [--shared-contact] [--scene SCENE] [--method METHOD] [--out DIR] [--plan]'
-    echo 'Scenes: square-21 square-41 square-61 square-81 square-101 robot-tshirt robot-skirt'
+    echo 'Scenes: square-21 square-41 square-61 square-81 square-101 robot-tshirt robot-skirt robot-square'
     echo 'Methods: mss xpbd vbd nedo5 nedo10 nedo20 line5 vbd-shared5 vbd-shared20'
     echo 'Repeat --scene or --method to select several. The default runs all scenes with the original five methods.'
     echo 'Use --shared-contact for LiNE, NeDO and integrated VBD in the same Warp runtime, each at five updates.'
@@ -52,7 +52,7 @@ for method in "${methods[@]}"; do
 done
 for scene in "${scenes[@]}"; do
     case $scene in
-        square-21|square-41|square-61|square-81|square-101|robot-tshirt|robot-skirt) ;;
+        square-21|square-41|square-61|square-81|square-101|robot-tshirt|robot-skirt|robot-square) ;;
         *) echo "Unknown scene: $scene" >&2; exit 2 ;;
     esac
 done

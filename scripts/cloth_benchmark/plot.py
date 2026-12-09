@@ -17,12 +17,12 @@ STYLE = {
     "mss": ("MSS", "#B94E27", "D", "-"),
     "xpbd": ("XPBD", "#6C5794", "^", "-."),
     "vbd": ("VBD", "#267766", "v", "-"),
-    "nedo10": ("NeDO (10 updates)", "#536071", "o", "--"),
-    "line5": ("LiNE (5 updates)", "#006896", "s", "-"),
+    "vbd-shared5": ("VBD + DAT (5 sweeps)", "#267766", "v", "-"),
+    "vbd-shared20": ("VBD + DAT (20 sweeps)", "#758348", "P", "--"),
     "nedo5": ("NeDO (5 updates)", "#536071", "o", "--"),
+    "nedo10": ("NeDO (10 updates)", "#536071", "o", "--"),
     "nedo20": ("NeDO (20 updates)", "#526E81", "p", "-."),
-    "vbd-shared5": ("VBD + shared DAT (5 sweeps)", "#267766", "v", "-"),
-    "vbd-shared20": ("VBD + shared DAT (20 sweeps)", "#758348", "P", "--"),
+    "line5": ("LiNE (5 updates)", "#006896", "s", "-"),
 }
 INK = "#172332"
 GRID = "#D9E0E8"
@@ -88,8 +88,8 @@ def plot_cases(entries, output, *, unsafe=False):
     labels = []
     for case in scenes:
         row = next(values[case, method] for method in STYLE if (case, method) in values)
-        garment = {"robot-tshirt": "T-shirt fold", "robot-skirt": "Skirt lift"}
-        name = f"{row['vertices']:,} verts" if case.startswith("square-") else garment[case]
+        robot = {"robot-square": "Robot square fold", "robot-tshirt": "T-shirt fold", "robot-skirt": "Skirt lift"}
+        name = f"{row['vertices']:,} verts" if case.startswith("square-") else robot[case]
         detail = f"{row['sampled_paths']} paths" if unsafe else f"{row['vertices']:,} verts"
         labels.append(f"{name}\n{detail}" if unsafe or not case.startswith("square-") else name)
 

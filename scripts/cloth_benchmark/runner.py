@@ -17,7 +17,8 @@ OUT = Path(os.environ.get("LINE_BENCHMARK_OUTPUT", ROOT / "outputs/cloth-benchma
 ARCHIVE = Path(os.environ.get("LINE_BENCHMARK_ARCHIVE", RUN / "trained/evaluation"))
 CHECKPOINT = Path(os.environ.get("LINE_BENCHMARK_CHECKPOINT", RUN / "selected.pt"))
 sys.path.insert(0, str(ROOT / "scripts"))
-CASES = ("square-21", "square-41", "square-61", "square-81", "square-101", "robot-tshirt", "robot-skirt")
+DEFAULT_CASES = ("square-21", "square-41", "square-61", "square-81", "square-101", "robot-tshirt", "robot-skirt")
+CASES = DEFAULT_CASES + ("robot-square",)
 DEFAULT_METHODS = ("mss", "xpbd", "vbd", "nedo10", "line5")
 SHARED_METHODS = ("vbd-shared5", "vbd-shared20")
 METHODS = DEFAULT_METHODS + ("nedo5", "nedo20") + SHARED_METHODS
@@ -231,7 +232,7 @@ def input_manifest(cases, methods, metadata):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--case", nargs="+", choices=CASES, default=CASES)
+    parser.add_argument("--case", nargs="+", choices=CASES, default=DEFAULT_CASES)
     parser.add_argument("--methods", nargs="+", choices=METHODS, default=DEFAULT_METHODS)
     parser.add_argument("--manifest", action="store_true")
     args = parser.parse_args()

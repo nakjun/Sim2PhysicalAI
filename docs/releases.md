@@ -5,7 +5,9 @@
 ## 버전별 변경
 
 - **v0.13 · 현재 모델 LiNE, DAT 없이 5회 고정** — 29,142개 파라미터를 공유하는 5회 모델에 증류와 증분 포텐셜 학습을 적용했다. 보류 8종에서 NeDO 대비 p95가 52.7–64.3% 낮았고 IPC 4개 기준을 6종에서 통과했다. 티셔츠와 깃발 비대칭 접기에 교차가 남았다. [학습 설정](line-training.md) · [정량 평가·GIF·학습 대시보드](nedo-v0.13-five-updates.md)
-- **v0.13 추가 평가 · NeDO 접촉을 공유하는 Newton VBD** — 동일한 메시와 조작 입력으로 세 솔버를 실행했다. 사각 천 전체 재접기와 NeDO 공개 이중 의복 초기 구간을 평가했다. [공통 비교 설정과 결과](cloth-benchmark.md#nedo-접촉-경로를-공유하는-vbd-비교)
+- **v0.13 공통 환경 재측정** — 통합 VBD를 포함해 7개 조건에서 다섯 솔버를 재계측했다. LiNE는 NeDO 5회보다 6개 조건에서 빨랐고, IPC 위험 표본은 3개 조건에서 0건이었다. 로봇 조작 세 장면에 다섯 솔버 동시 GIF를 추가했다. [비교 설정과 결과](cloth-benchmark.md) · [동시 GIF](../readme.md#다섯-솔버-동시-재생)
+- **v0.13 최초 공유 접촉 평가** — 사각 천 재접기와 NeDO 공개 이중 의복의 처음 0.10초에서 통합 VBD를 검증했다. [최초 공유 접촉 결과](https://github.com/nakjun/Sim2PhysicalAI/blob/c1e6b0ee0faf752467a4648065663ddf5d0f5503/docs/cloth-benchmark.md#nedo-접촉-경로를-공유하는-vbd-비교)
+- **v0.13 기존 비교 · 독립 Newton VBD** — NeDO 10회와 독립 VBD를 포함한 다섯 솔버의 기존 결과와 두 모델 재생을 보존한다. [기존 계측 CSV](benchmarks/line-v0.13-five-solvers.csv) · [기존 그래프와 GIF](https://github.com/nakjun/Sim2PhysicalAI/blob/233027edb166809fa5edd99212c7739effcc57dd/readme.md)
 - **v0.12 실험 · 의복 15종 단일 스텝 재학습** — 58개 궤적을 12 epoch 학습한 46,618개 파라미터 모델이다. NeDO 대비 스텝 p95는 보류 8종에서 91.2–95.9% 줄었다. 기존 단일 모델보다 위험 경로가 줄었으나 무관통 기준 통과는 0/8이었다. [파라미터·정량 평가·비교 GIF](nedo-v0.12-mixed.md)
 - **학습셋 확장 · NeDO 의복 15종** — 자유공간 그립 조작 30개를 생성해 기존 학습 28개와 통합했다. 300 Hz 새 궤적에서 IPC 자세·프레임 경로 교차 0건을 확인했다. [통합 학습셋](nedo15-mixed-dataset.md)
 - **v0.11 추가 테스트 · 양손 스커트 들어 올리기** — 허리 양쪽을 잡고 19 cm 들어 올린 뒤 2.2초간 유지했다. 후보의 IPC 교차는 0건이었고, 정지 뒤 자유 정점 움직임은 NeDO보다 컸다. 천 비교 영상에 선명한 색과 메시 선을 숨긴 Phong 표면을 적용했다. [스커트 결과와 비교 GIF](nedo-v0.11-skirt-lift.md)
