@@ -61,14 +61,14 @@ def measure_latency(models, entries, metadata, output, repeats, warmup_frames=No
         print(case, {label: round(result["p95_ms"], 3) for label, result in measurements.items()}, flush=True)
 
 
-def evaluation_windows(geometry):
+def evaluation_windows(geometry, *, startup_end_s=STARTUP_END_S):
     time = geometry["time_s"]
     if "phase_names" in geometry:
         phase = geometry["phase_names"][geometry["phase"]]
         end = float(time[np.flatnonzero(phase == "settle")[0]])
     else:
         end = geometry["spec"]["duration_s"]
-    bounds = {"startup": (0., STARTUP_END_S), "manipulation": (STARTUP_END_S, end),
+    bounds = {"startup": (0., startup_end_s), "manipulation": (startup_end_s, end),
               "settling": (end + SETTLE_EXCLUSION_S, float(time[-1] - END_TRIM_S))}
     windows = {key: (time >= a - 1e-9) & (time < b - 1e-9) for key, (a, b) in bounds.items()}
     if not all(w.any() for w in windows.values()):

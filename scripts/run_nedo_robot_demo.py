@@ -50,7 +50,7 @@ def load_mujoco():
     return mujoco
 
 
-def build_scene(asset, output, *, bases=BASES):
+def build_scene(asset, output, *, bases=BASES, with_table=True):
     root = ET.parse(asset / "panda.xml").getroot()
     root.set("model", PROJECT_NAME)
     root.find("compiler").set("meshdir", (asset / "assets").resolve().as_posix())
@@ -78,8 +78,9 @@ def build_scene(asset, output, *, bases=BASES):
                     ET.SubElement(hand, "site", name=f"{arm}_tcp", pos="0 0 0.1034", size="0.004")
                 group.append(copy)
     world = root.find("worldbody")
-    ET.SubElement(world, "geom", name="worktop", type="box", pos=f"{np.mean(TABLE_X)} 0 {TABLE_Z - 0.027}",
-                  size=f"{np.ptp(TABLE_X)/2} {np.ptp(TABLE_Y)/2} 0.027", rgba="0.76 0.8 0.83 1")
+    if with_table:
+        ET.SubElement(world, "geom", name="worktop", type="box", pos=f"{np.mean(TABLE_X)} 0 {TABLE_Z - 0.027}",
+                      size=f"{np.ptp(TABLE_X)/2} {np.ptp(TABLE_Y)/2} 0.027", rgba="0.76 0.8 0.83 1")
     output.mkdir(parents=True, exist_ok=True)
     scene = output / "workcell.xml"
     ET.indent(root)

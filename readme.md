@@ -15,7 +15,7 @@
 ![앞판과 뒷판이 연결된 티셔츠를 두 번 접는 NeDO와 Ours 비교 GIF](docs/assets/nedo-v0.10-robot-tshirt-fold.gif)
 
 - 팔 A가 반으로 접고 팔 B가 첫 주름과 직각으로 한 번 더 접는다. 앞판·뒷판·소매가 연결된 3D 티셔츠 메시를 단순화하고 납작하게 눕혔다. 네 구역이 겹치는 몸통의 기준점에서는 앞뒤 면을 합쳐 여덟 겹이다. [VTO 원본 티셔츠](https://github.com/isantesteban/vto-dataset/blob/2386902f7686599f01c31dbdd8377a8cfe4e04ca/tshirt/tshirt.obj)
-- 천에는 NeDO의 파랑·황토색 팔레트와 낮은 반사의 Phong 셰이딩을 사용했다. [NeDO 원본 렌더러](https://github.com/zhojyu/nedo/blob/df8f8945dabcc45cb35e5b664cddb71f00b40c61/render.py)
+- 파랑과 주황을 선명하게 표현하고 메시 선을 숨겼다. 천 표면에는 NeDO의 낮은 반사 Phong 셰이딩을 사용했다. [NeDO 원본 렌더러](https://github.com/zhojyu/nedo/blob/df8f8945dabcc45cb35e5b664cddb71f00b40c61/render.py)
 
 ### 양팔 테스트 결과
 

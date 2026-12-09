@@ -1,4 +1,4 @@
-"""Render the compact robot fold at a shared simulation and a shared solver clock."""
+"""Render robot manipulation at a shared simulation and a shared solver clock."""
 
 import argparse
 from functools import lru_cache
@@ -19,8 +19,21 @@ OUTPUT = ROBOT.parent.parent / "nedo-compact" / "startup-stability" / "robot-squ
 WIDTH, HEIGHT, SCENE_HEIGHT, FPS = 1440, 800, 465, 25
 LABELS = {"teacher10": "NeDO / 10 updates", "compact5": "Ours / 5 updates"}
 BAR_COLORS = {"teacher10": "#376484", "compact5": "#22896f"}
-# Surface colors and lighting follow the open-source NeDO render.py.
-NEDO_CLOTH = {"tshirt": "#dda849", "sheet": "#277da8"}
+CLOTH_COLOR = {"tshirt": "#F7A620", "sheet": "#169FE8", "skirt": "#EB3186"}
+SCENE_TITLE = {"tshirt": "T-shirt quarter fold", "sheet": "Two-grasp square fold", "skirt": "Two-hand skirt lift & hold"}
+
+
+def action_at(time, garment, lift):
+    if lift is not None:
+        if time < lift["lift_start_s"]:
+            return "Both hands grasp the waistband"
+        if time < lift["hold_start_s"]:
+            return f"Lift {lift['target_lift_m'] * 1000:.0f} mm"
+        return "Hands stopped  /  skirt settling"
+    action = stage(time).split("  /  ", 1)[-1]
+    if garment:
+        return action.replace("both layers", "the stack").replace("Four-layer stack", "Folded garment")
+    return action
 
 
 def write_gif(video, output):
@@ -40,6 +53,8 @@ def render(scene, data_dir, output):
     metrics = read_json(data_dir / "metrics.json")
     report = metrics["methods"]
     garment = "garment" in metrics
+    lift = metrics.get("lift")
+    scene_type = "skirt" if lift is not None else ("tshirt" if garment else "sheet")
     audits = {label: {key: np.asarray(report[label]["ccd"][key], dtype=int)
                       for key in ("pose_intersections_frames", "unsafe_committed_frame_segments")}
               for label in LABELS}
@@ -47,15 +62,19 @@ def render(scene, data_dir, output):
     mj = load_mujoco()
     robot = RobotGeometry(mj, mj.MjModel.from_xml_path(str(scene / "workcell.xml")))
     start_points = robot.points(qpos[0])
-    cloth_color = NEDO_CLOTH["tshirt" if garment else "sheet"]
+    cloth_color = CLOTH_COLOR[scene_type]
     plotter = pv.Plotter(shape=(1, 2), off_screen=True, window_size=(WIDTH, SCENE_HEIGHT), border=False)
     panels = {}
     for col, (label, points) in enumerate(poses.items()):
         plotter.subplot(0, col)
         panels[label] = make_panel(plotter, robot, start_points, {"positions": points, "faces": faces}, robot_cfg,
                                    cloth_color=cloth_color)
-        plotter.camera_position = [(1.42, -1.35, 1.95), (-0.07, 0.0, 0.86), (0.0, 0.0, 1.0)]
-        plotter.camera.parallel_scale = 0.76
+        if lift is not None:
+            plotter.camera_position = [(2.30, -.38, 1.50), (0.0, 0.0, .77), (0.0, 0.0, 1.0)]
+            plotter.camera.parallel_scale = .79
+        else:
+            plotter.camera_position = [(1.42, -1.35, 1.95), (-0.07, 0.0, 0.86), (0.0, 0.0, 1.0)]
+            plotter.camera.parallel_scale = 0.76
     plotter.link_views()
 
     @lru_cache(maxsize=384)
@@ -96,7 +115,7 @@ def render(scene, data_dir, output):
                     picture = Image.new("RGB", (WIDTH, HEIGHT), BG)
                     picture.paste(Image.fromarray(plotter.screenshot()).convert("RGB"), (0, 150))
                     draw = ImageDraw.Draw(picture)
-                    draw.text((34, 21), "T-shirt quarter fold" if garment else "Two-grasp square fold", font=title, fill=INK)
+                    draw.text((34, 21), SCENE_TITLE[scene_type], font=title, fill=INK)
                     synchronized = mode == "simulation"
                     title_line = "Same simulated time" if synchronized else "Same elapsed solver time"
                     limit = time[-1] if synchronized else final_clock
@@ -111,14 +130,14 @@ def render(scene, data_dir, output):
                         elapsed = wall[label][frame]
                         draw.text((x, 118), LABELS[label], font=heading, fill=INK)
                         draw.text((x + 650, 121), f"{time[frame]:.2f} s simulated", font=body, fill=INK, anchor="ra")
-                        action = stage(time[frame]).split("  /  ", 1)[-1]
-                        if garment:
-                            action = action.replace("both layers", "the stack").replace("Four-layer stack", "Folded garment")
-                        draw.text((x, 625), action, font=body, fill=INK)
+                        draw.text((x, 625), action_at(time[frame], garment, lift), font=body, fill=INK)
                         p95 = report[label]["timing"]["p95_ms"]
                         draw.text((x, 657), f"Solver elapsed  {elapsed:.2f} s     Step p95  {p95:.2f} ms", font=body, fill=INK)
                         count_pose, count_path = (np.searchsorted(hits, frame, side="right") for hits in audits[label].values())
-                        if garment:
+                        if lift is not None:
+                            late = metrics["jitter"]["methods"][label]["by_cutoff_hz"]["20"]["settling"]["rms_mm"]
+                            layer_text = f"Hold RMS {late:.3f} mm     " if frame == len(time) - 1 else ""
+                        elif garment:
                             stack = report[label]["final_stack"]
                             layer_text = (f"Final stack {stack['matched_rays']}/{stack['reference_overlap_rays']}     "
                                           if frame == len(time) - 1 else "")
@@ -131,8 +150,9 @@ def render(scene, data_dir, output):
                         progress = round(650 * time[frame] / time[-1])
                         if progress > 0:
                             draw.rounded_rectangle((x, 724, x + progress, 734), 5, fill=BAR_COLORS[label])
-                    draw.text((35, 765), "Same MuJoCo hand motion and virtual guides  /  Solver time measured separately",
-                              font=small, fill=MUTED)
+                    footnote = ("Same MuJoCo hand motion  /  Only two waistband grasp patches are constrained" if lift is not None
+                                else "Same MuJoCo hand motion and virtual guides  /  Solver time measured separately")
+                    draw.text((35, 765), footnote, font=small, fill=MUTED)
                     last = frame_key
                 if frame_index == poster_frame:
                     poster = picture.copy()

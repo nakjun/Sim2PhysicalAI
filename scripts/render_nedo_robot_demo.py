@@ -70,19 +70,20 @@ def make_panel(plotter, robot, points, cloth, fixture, *, cloth_color=None):
     if cloth_color is None:
         cloth_poly.cell_data["cloth"] = np.where(cloth["base"][faces].all(axis=1)[:, None],
                                                  [62, 104, 139], [30, 145, 122]).astype(np.uint8)
-        plotter.add_mesh(cloth_poly, scalars="cloth", rgb=True, show_edges=True, edge_color="#205461",
-                         line_width=0.45, ambient=0.36, diffuse=0.64)
+        plotter.add_mesh(cloth_poly, scalars="cloth", rgb=True, show_edges=False, ambient=0.36, diffuse=0.64)
     else:
         cloth_poly.compute_normals(cell_normals=False, consistent_normals=False, inplace=True)
-        material = plotter.add_mesh(cloth_poly, color=cloth_color, smooth_shading=False, ambient=0.35, specular=0.1)
+        material = plotter.add_mesh(cloth_poly, color=cloth_color, show_edges=False, smooth_shading=False,
+                                    ambient=0.35, specular=0.1)
         material.prop.interpolation = "phong"
-    x0, x1 = fixture["support_x_m"]
-    y0, y1 = fixture["support_y_m"]
-    z = fixture["support_height_m"]
-    plotter.add_mesh(pv.Box(bounds=(x0, x1, y0, y1, z-0.054, z)), color="#9aabb4", smooth_shading=False)
-    plotter.add_mesh(pv.Box(bounds=(x0+0.028, x0+0.11, y0+0.04, y1-0.04, 0, z-0.054)), color="#617681")
-    if fixture.get("visible_edge_clamp", True):
-        plotter.add_mesh(pv.Box(bounds=(x0-0.004, x0+0.047, -0.31, 0.31, z+0.01, z+0.027)), color="#465966")
+    if fixture.get("visible_worktable", True):
+        x0, x1 = fixture["support_x_m"]
+        y0, y1 = fixture["support_y_m"]
+        z = fixture["support_height_m"]
+        plotter.add_mesh(pv.Box(bounds=(x0, x1, y0, y1, z-0.054, z)), color="#9aabb4", smooth_shading=False)
+        plotter.add_mesh(pv.Box(bounds=(x0+0.028, x0+0.11, y0+0.04, y1-0.04, 0, z-0.054)), color="#617681")
+        if fixture.get("visible_edge_clamp", True):
+            plotter.add_mesh(pv.Box(bounds=(x0-0.004, x0+0.047, -0.31, 0.31, z+0.01, z+0.027)), color="#465966")
     for i, (x, y) in enumerate(fixture.get("bases_xy_m", BASES)):
         color = ARM_COLORS[("A", "B")[i]]
         plotter.add_mesh(pv.Cylinder(center=(x, y, 0.345), direction=(0, 0, 1), height=0.69, radius=0.117),
