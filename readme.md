@@ -59,7 +59,7 @@ LiNE는 로봇 조작에서 천의 변형과 접촉을 시뮬레이션한다. **
 
 - **데이터셋** — [NeDO 의복 15종과 조작 데이터 통합](scripts/build_nedo15_dataset.py) · [공개 의복 두 번 접기](scripts/build_public_double_folds.py) · [자기충돌 사례 수집](scripts/build_cloth_collision_probes.py)
 - **지식 증류** — [증류·물리 손실 학습·체크포인트 선택](scripts/train_line.py) · [5회 고정 추론](scripts/nedo_compact.py)
-- **성능 평가** — [속도·떨림·IPC 평가](scripts/benchmark_nedo_mixed.py) · [학습 대시보드](dashboard/server.py)
+- **성능 평가** — [속도·떨림·IPC 평가](scripts/benchmark_nedo_mixed.py) · [다섯 솔버 비교 프로토콜](docs/cloth-benchmark.md) · [학습 대시보드](dashboard/server.py)
 - **로봇팔 연동** — MuJoCo 손끝 위치를 천의 경계 조건에 전달한다. [사각 천](scripts/run_nedo_robot_four_layer.py) · [VTO 티셔츠](scripts/run_nedo_robot_tshirt.py) · [스커트](scripts/run_nedo_robot_skirt.py) · [비교 GIF 렌더링](scripts/render_nedo_robot_compact.py)
 
 ## 개발 환경과 원본
