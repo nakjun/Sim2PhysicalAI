@@ -1,10 +1,12 @@
 # Sim2PhysicalAI
 
-천 시뮬레이션에서 양팔 로봇 조작까지. 현재 모델 **v0.13**은 물리 스텝마다 같은 신경망을 5회 실행해 천의 다음 상태를 확정한다. 추론 중 DAT, XPBD, 폴백 호출은 0회다.
+**LiNE: A Lightweight Neural Optimizer for Cloth Simulation in Robotic Manipulation**
 
-[v0.13 학습·평가 리포트](docs/nedo-v0.13-five-updates.md) · [상세 릴리즈 노트](docs/releases.md) · [NeDO 원본 저장소](https://github.com/zhojyu/nedo)
+LiNE는 로봇 조작에서 천의 변형과 접촉을 시뮬레이션한다. **v0.13**은 물리 스텝마다 같은 신경망을 5회 실행해 천의 다음 상태를 확정한다. 추론 중 DAT, XPBD, 폴백 호출은 0회다.
 
-## 현재 모델 · v0.13
+[학습 설정](docs/line-training.md) · [v0.13 평가 리포트](docs/nedo-v0.13-five-updates.md) · [상세 릴리즈 노트](docs/releases.md) · [NeDO 원본 저장소](https://github.com/zhojyu/nedo)
+
+## 현재 모델 · LiNE v0.13
 
 - NeDO 교사 궤적 58개, 41,188프레임으로 학습했다. 증류 12 epoch와 물리 손실 학습 4 epoch를 수행했고, 검증 결과로 증류 9 epoch에 물리 손실 3 epoch를 더한 체크포인트를 선택했다. [통합 학습셋](docs/nedo15-mixed-dataset.md)
 - **29,142개 파라미터**를 5회 업데이트에서 공유한다. NeDO 10회 모델의 113,574개보다 74.3% 적고, 같은 GPU에서 보류 8개 조작의 스텝 p95가 **52.7–64.3% 낮았다**.
@@ -56,7 +58,7 @@
 ## 코드 구성
 
 - **데이터셋** — [NeDO 의복 15종과 조작 데이터 통합](scripts/build_nedo15_dataset.py) · [공개 의복 두 번 접기](scripts/build_public_double_folds.py) · [자기충돌 사례 수집](scripts/build_cloth_collision_probes.py)
-- **지식 증류** — [5회 증류와 증분 포텐셜 학습](scripts/train_nedo_five.py) · [5회 고정 추론](scripts/nedo_compact.py)
+- **지식 증류** — [증류·물리 손실 학습·체크포인트 선택](scripts/train_line.py) · [5회 고정 추론](scripts/nedo_compact.py)
 - **성능 평가** — [속도·떨림·IPC 평가](scripts/benchmark_nedo_mixed.py) · [학습 대시보드](dashboard/server.py)
 - **로봇팔 연동** — MuJoCo 손끝 위치를 천의 경계 조건에 전달한다. [사각 천](scripts/run_nedo_robot_four_layer.py) · [VTO 티셔츠](scripts/run_nedo_robot_tshirt.py) · [스커트](scripts/run_nedo_robot_skirt.py) · [비교 GIF 렌더링](scripts/render_nedo_robot_compact.py)
 

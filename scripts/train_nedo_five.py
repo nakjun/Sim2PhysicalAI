@@ -2,6 +2,7 @@
 
 import argparse
 from collections import Counter
+from dataclasses import dataclass
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -27,6 +28,23 @@ from train_public_cloth import MANIFESTS, PUBLIC
 
 RUN = MIXED / "v0.13" / "trained"
 START = COMPACT / "settling-stability" / "candidate.pt"
+
+
+@dataclass(frozen=True)
+class TrainingStage:
+    dataset: Path
+    start: Path
+    output: Path
+    epochs: int = 12
+    seed: int = 95
+    inertial_blend: float | None = None
+    energy_weight: float = 0.
+
+    def __post_init__(self):
+        if self.epochs < 1 or self.energy_weight < 0 or not np.isfinite(self.energy_weight):
+            raise ValueError("--epochs must be positive and --energy-weight must be finite and nonnegative")
+        if self.inertial_blend is not None and not 0. <= self.inertial_blend <= 1.:
+            raise ValueError("--inertial-blend must be within [0, 1]")
 
 
 def make_scene(row, model):
@@ -159,19 +177,38 @@ def save_checkpoint(path, model, config, epoch):
     temp.replace(path)
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--dataset", type=Path, default=MIXED / "dataset.json")
-    parser.add_argument("--start", type=Path, default=START)
-    parser.add_argument("--output", type=Path, default=RUN)
-    parser.add_argument("--epochs", type=int, default=12)
-    parser.add_argument("--seed", type=int, default=95)
-    parser.add_argument("--inertial-blend", type=float, help="Fraction of the inertial prediction in the initial candidate")
-    parser.add_argument("--energy-weight", type=float, default=0.,
-                        help="Mix normalized incremental-potential gradients with the teacher targets")
-    args = parser.parse_args()
-    if args.epochs < 1 or args.energy_weight < 0 or not np.isfinite(args.energy_weight):
-        parser.error("--epochs must be positive and --energy-weight must be finite and nonnegative")
+def configure_optimizers(model, energy_weight):
+    if not energy_weight:
+        return (torch.optim.AdamW(model.parameters(), lr=2e-5, weight_decay=0.),), 1, 2e-6
+
+    heads = {id(parameter) for head in (model.direction_head, model.scale_head)
+             for parameter in head[-1].parameters()}
+    matrices, other = [], []
+    for parameter in model.parameters():
+        group = matrices if parameter.ndim == 2 and id(parameter) not in heads else other
+        group.append(parameter)
+    optimizers = (
+        torch.optim.Muon(matrices, lr=1e-4, weight_decay=1e-6, adjust_lr_fn="match_rms_adamw"),
+        torch.optim.AdamW(other, lr=1e-4, weight_decay=1e-6),
+    )
+    return optimizers, 8, 1e-7
+
+
+def training_window(model, scene, probes, epochs, epoch, rng, energy_weight):
+    sim, data, reference = scene
+    frame, horizon, phase, stencils = choose_window(data, epochs, epoch, rng, probes)
+    seed = roll_in(sim, reference, frame, min(frame, 8)) if frame and epoch > epochs / 3 else None
+    support = float(data["floor_m"]) if "floor_m" in data else -10.
+    extra = (window_objective(sim, reference, frame, horizon, phase, .65, .3,
+                              support if support > -1 else None) if horizon >= 16 else None)
+    penalty = clearance_stencils(sim, reference, frame, horizon, stencils) if horizon >= 12 else None
+    loss = window_loss(sim, model, reference, frame, horizon, seed, sequence_loss=extra,
+                       clearance_loss=penalty, energy_weight=energy_weight)
+    return loss, horizon, phase
+
+
+def train(args: TrainingStage):
+    """Run one stage and save the best checkpoint on its validation baseline."""
     args.output.mkdir(parents=True, exist_ok=True)
     ipc.set_logger_level(ipc.LoggerLevel.error)
     torch.set_num_threads(1)
@@ -180,17 +217,15 @@ def main():
     torch.manual_seed(args.seed)
     manifest = json.loads(args.dataset.read_text(encoding="utf-8"))
     rows = {row["name"]: row for row in manifest["episodes"] if row["eligible"]}
-    train, valid = (tuple(rows[n] for n in manifest[key + "_episodes"]) for key in ("train", "validation"))
-    if any(row["split"] != key for batch, key in ((train, "train"), (valid, "validation")) for row in batch):
+    train_rows, valid_rows = (tuple(rows[n] for n in manifest[key + "_episodes"]) for key in ("train", "validation"))
+    if any(row["split"] != key for batch, key in ((train_rows, "train"), (valid_rows, "validation")) for row in batch):
         raise ValueError("The manifest train/validation lists disagree with its splits")
-    if len({row["name"] for row in train + valid}) != len(train) + len(valid):
+    if len({row["name"] for row in train_rows + valid_rows}) != len(train_rows) + len(valid_rows):
         raise ValueError("The manifest train/validation lists must contain unique episode names")
 
-    probes = load_probes({row["name"] for row in train})
+    probes = load_probes({row["name"] for row in train_rows})
     model = load_optimizer(args.start)
     checkpoint = torch.load(args.start, weights_only=True, map_location="cpu")
-    if args.inertial_blend is not None and not 0. <= args.inertial_blend <= 1.:
-        parser.error("--inertial-blend must be within [0, 1]")
     model.inertial_blend = args.inertial_blend if args.inertial_blend is not None else checkpoint.get("inertial_blend", .95)
     teacher = torch.load(WEIGHTS, weights_only=True, map_location="cpu")
     parameters = sum(p.numel() for p in model.parameters())
@@ -199,28 +234,17 @@ def main():
         raise ValueError("The student must have fewer parameters than NeDO")
     print(f"{parameters:,} parameters / {teacher_parameters:,} teacher; {LEARNED_REFINEMENTS} updates, no DAT", flush=True)
     start = perf_counter()
-    baseline = validate(model, valid)
+    baseline = validate(model, valid_rows)
     print("Baseline", json.dumps(baseline), flush=True)
     report = {"parameters": parameters, "teacher_parameters": teacher_parameters, "baseline": baseline,
               "calls_per_step": LEARNED_REFINEMENTS, "dat": False, "gpu": torch.cuda.get_device_name(),
               "inertial_blend": model.inertial_blend,
-              "seed": args.seed, "train": [r["name"] for r in train], "epochs_requested": args.epochs,
+              "seed": args.seed, "train": [r["name"] for r in train_rows], "epochs_requested": args.epochs,
               "dataset_sha256": sha256(args.dataset.read_bytes()).hexdigest(),
               "start_sha256": sha256(args.start.read_bytes()).hexdigest(), "validation": []}
     save_checkpoint(args.output / "baseline.pt", model, checkpoint["config"], 0)
-    if args.energy_weight:
-        heads = {id(p) for head in (model.direction_head, model.scale_head) for p in head[-1].parameters()}
-        matrices, other = [], []
-        for parameter in model.parameters():
-            group = matrices if parameter.ndim == 2 and id(parameter) not in heads else other
-            group.append(parameter)
-        optimizers = (torch.optim.Muon(matrices, lr=1e-4, weight_decay=1e-6, adjust_lr_fn="match_rms_adamw"),
-                      torch.optim.AdamW(other, lr=1e-4, weight_decay=1e-6))
-        accumulation, final_lr = 8, 1e-7
-    else:
-        optimizers = (torch.optim.AdamW(model.parameters(), lr=2e-5, weight_decay=0.),)
-        accumulation, final_lr = 1, 2e-6
-    updates = (len(train) + accumulation - 1) // accumulation
+    optimizers, accumulation, final_lr = configure_optimizers(model, args.energy_weight)
+    updates = (len(train_rows) + accumulation - 1) // accumulation
     schedules = [torch.optim.lr_scheduler.CosineAnnealingLR(o, updates * args.epochs, eta_min=final_lr)
                  for o in optimizers]
     report.update(energy_weight=args.energy_weight, optimizer=[type(o).__name__ for o in optimizers],
@@ -232,24 +256,17 @@ def main():
     for epoch in range(1, args.epochs + 1):
         model.train()
         losses, phases = [], Counter()
-        for visit, index in enumerate(rng.permutation(len(train))):
+        for visit, index in enumerate(rng.permutation(len(train_rows))):
             if visit % accumulation == 0:
                 for optimizer in optimizers:
                     optimizer.zero_grad(set_to_none=True)
-            row = train[index]
-            sim, data, reference = make_scene(row, model)
-            frame, horizon, phase, stencils = choose_window(data, args.epochs, epoch, rng, probes.get(row["name"]))
-            seed = roll_in(sim, reference, frame, min(frame, 8)) if frame and epoch > args.epochs / 3 else None
-            support = float(data["floor_m"]) if "floor_m" in data else -10.
-            spectral = .65 if horizon >= 16 else 0.
-            extra = (window_objective(sim, reference, frame, horizon, phase, spectral, .3,
-                                      support if support > -1 else None) if horizon >= 16 else None)
-            penalty = clearance_stencils(sim, reference, frame, horizon, stencils) if horizon >= 12 else None
-            loss = window_loss(sim, model, reference, frame, horizon, seed, sequence_loss=extra,
-                               clearance_loss=penalty, energy_weight=args.energy_weight)
-            actual_batch = min(accumulation, len(train) - (visit // accumulation) * accumulation)
+            row = train_rows[index]
+            scene = make_scene(row, model)
+            loss, horizon, phase = training_window(model, scene, probes.get(row["name"]), args.epochs,
+                                                   epoch, rng, args.energy_weight)
+            actual_batch = min(accumulation, len(train_rows) - (visit // accumulation) * accumulation)
             (loss / actual_batch).backward()
-            if (visit + 1) % accumulation == 0 or visit + 1 == len(train):
+            if (visit + 1) % accumulation == 0 or visit + 1 == len(train_rows):
                 torch.nn.utils.clip_grad_norm_(model.parameters(), .5, error_if_nonfinite=True)
                 for optimizer, schedule in zip(optimizers, schedules):
                     optimizer.step()
@@ -261,7 +278,7 @@ def main():
         print(f"Epoch {epoch}/{args.epochs} | {horizon} steps | loss {np.mean(losses):.6f} | {perf_counter()-start:.1f}s", flush=True)
         if epoch % 3 and epoch != args.epochs:
             continue
-        results = validate(model, valid)
+        results = validate(model, valid_rows)
         value = score(results, baseline)
         report["validation"].append({"epoch": epoch, "score": value, "cases": results, "windows": dict(phases)})
         report.update(episode_visits=dict(visits), phases=dict(all_phases), seconds=perf_counter() - start)
@@ -271,6 +288,24 @@ def main():
             report["selected_epoch"] = epoch
         write_json(args.output / "training.json", report)
         print("Validation", epoch, value, json.dumps(results), flush=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--dataset", type=Path, default=MIXED / "dataset.json")
+    parser.add_argument("--start", type=Path, default=START)
+    parser.add_argument("--output", type=Path, default=RUN)
+    parser.add_argument("--epochs", type=int, default=12)
+    parser.add_argument("--seed", type=int, default=95)
+    parser.add_argument("--inertial-blend", type=float, help="Fraction of the inertial prediction in the initial candidate")
+    parser.add_argument("--energy-weight", type=float, default=0.,
+                        help="Mix normalized incremental-potential gradients with the teacher targets")
+    options = parser.parse_args()
+    try:
+        stage = TrainingStage(**vars(options))
+    except ValueError as error:
+        parser.error(str(error))
+    train(stage)
 
 
 if __name__ == "__main__":

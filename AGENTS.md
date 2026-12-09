@@ -1,5 +1,10 @@
 # Workspace instructions
 
+## 프로젝트 표기
+
+- 논문 제목은 **LiNE: A Lightweight Neural Optimizer for Cloth Simulation in Robotic Manipulation**으로 표기한다. 모델명은 **LiNE**, 저장소 이름은 **Sim2PhysicalAI**다.
+- 채택한 LiNE 모델의 학습 환경, 데이터 분할, 아키텍처, 하이퍼파라미터, 체크포인트 선택은 [학습 설정](docs/line-training.md)에 기록한다.
+
 ## NeDO cloth acceleration
 
 - 목표는 어려운 천 조작에서 NeDO 대비 물리 스텝 지연시간 p95를 **20% 이상 줄이고**, 자기충돌 보정 성공률을 **동일한 수준 이상**으로 유지하는 것이다. NeDO 10회 반복을 비교 기준으로 삼고, 케이스별 `Student p95 / NeDO p95 ≤ 0.80`을 확인한다.
