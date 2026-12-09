@@ -81,13 +81,13 @@ class CapturedClothRollout:
 
 
 @torch.inference_mode()
-def rollout(model, data, masks, commands, *, robot, device, floor, cuda_graph=False):
+def rollout(model, data, masks, commands, *, robot, device, floor, cuda_graph=False, collect_positions=True):
     rest, edges, time = (data[key] for key in ("rest", "edges", "time_s"))
     graph = ClothGraph.build(torch.as_tensor(rest, device=device, dtype=torch.float32),
                              torch.as_tensor(edges, device=device, dtype=torch.long),
                              torch.as_tensor(data["faces"], device=device, dtype=torch.long))
     target = torch.as_tensor(commands, dtype=torch.float32, device=device)
-    pinned = torch.as_tensor(masks, dtype=torch.bool, device=device)
+    pinned = torch.tensor(masks, dtype=torch.bool, device=device)
     dt = torch.tensor(float(np.median(np.diff(time))), device=device)
     support = torch.tensor(floor, device=device)
     previous = current = torch.as_tensor(data["positions"][0], device=device, dtype=torch.float32)
@@ -99,7 +99,7 @@ def rollout(model, data, masks, commands, *, robot, device, floor, cuda_graph=Fa
             model(previous[None], current[None], target[1:2], pinned[1:2], graph, dt, support)
     if device == "cuda":
         torch.cuda.synchronize()
-    output, timings = [current.cpu().numpy()], []
+    output, timings = [current.cpu().numpy()] if collect_positions else None, []
     prior_mask = None
     offset = torch.zeros_like(current)
     began = 0.0
@@ -120,8 +120,9 @@ def rollout(model, data, masks, commands, *, robot, device, floor, cuda_graph=Fa
         if device == "cuda":
             torch.cuda.synchronize()
         timings.append((perf_counter() - start) * 1000)
-        output.append(current.cpu().numpy())
-    return np.asarray(output), np.asarray(timings)
+        if output is not None:
+            output.append(current.cpu().numpy())
+    return (np.asarray(output) if output is not None else None), np.asarray(timings)
 
 
 def evaluate(output, checkpoint, cases, device, cuda_graph=False):

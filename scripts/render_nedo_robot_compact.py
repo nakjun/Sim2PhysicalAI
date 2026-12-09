@@ -45,11 +45,15 @@ def write_gif(video, output):
     temporary.replace(output)
 
 
-def render(scene, data_dir, output):
-    with np.load(data_dir / "robot_compact.npz") as data:
+def render(scene, data_dir, output, *, single_pass=False):
+    fps = 15 if single_pass and output.suffix.lower() == ".gif" else FPS
+    candidate = "student" if single_pass else "compact5"
+    labels = ({"teacher10": "GT / NeDO 10 + DAT", "student": "Pred / Ours 1 pass"} if single_pass else LABELS)
+    source = "rollout.npz" if single_pass else "robot_compact.npz"
+    with np.load(data_dir / source) as data:
         time, qpos, rest, faces = (data[key] for key in ("time_s", "qpos", "rest", "faces"))
-        poses = {label: data[label + "_positions"] for label in LABELS}
-        wall = {label: data[label + "_wall_s"] for label in LABELS}
+        poses = {label: data[label + "_positions"] for label in labels}
+        wall = {label: data[label + "_wall_s"] for label in labels}
     metrics = read_json(data_dir / "metrics.json")
     report = metrics["methods"]
     garment = "garment" in metrics
@@ -57,7 +61,7 @@ def render(scene, data_dir, output):
     scene_type = "skirt" if lift is not None else ("tshirt" if garment else "sheet")
     audits = {label: {key: np.asarray(report[label]["ccd"][key], dtype=int)
                       for key in ("pose_intersections_frames", "unsafe_committed_frame_segments")}
-              for label in LABELS}
+              for label in labels}
     robot_cfg = read_json(scene / "robot_metrics.json") | {"visible_edge_clamp": False}
     mj = load_mujoco()
     robot = RobotGeometry(mj, mj.MjModel.from_xml_path(str(scene / "workcell.xml")))
@@ -85,20 +89,20 @@ def render(scene, data_dir, output):
 
     title, heading, body, small = font(34, bold=True), font(25, bold=True), font(19), font(17)
     final_clock = max(seconds[-1] for seconds in wall.values())
-    ticks = round(time[-1] * FPS) + 1
-    same_time = [("simulation", float(time[k]), {label: int(k) for label in LABELS})
+    ticks = round(time[-1] * fps) + 1
+    same_time = [("simulation", float(time[k]), {label: int(k) for label in labels})
                  for k in np.linspace(0, len(time) - 1, ticks, dtype=int)]
     clocks = np.linspace(0, final_clock, ticks)
-    finish = int(np.abs(clocks - wall["compact5"][-1]).argmin())
-    clocks[finish] = wall["compact5"][-1]
+    finish = int(np.abs(clocks - wall[candidate][-1]).argmin())
+    clocks[finish] = wall[candidate][-1]
     same_compute = [("solver", float(tick), {label: int(np.searchsorted(seconds, tick, side="right") - 1)
                                              for label, seconds in wall.items()}) for tick in clocks]
-    sequence = same_time + [same_time[-1]] * (FPS // 2) + same_compute + [same_compute[-1]] * FPS
-    poster_frame = 0 if garment else len(same_time) + FPS // 2 + finish
+    sequence = same_time + [same_time[-1]] * (fps // 2) + same_compute + [same_compute[-1]] * fps
+    poster_frame = 0 if garment else len(same_time) + fps // 2 + finish
     output.parent.mkdir(parents=True, exist_ok=True)
     temporary = output.with_suffix(".tmp.mp4")
     codec = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "rawvideo", "-pixel_format", "rgb24",
-             "-video_size", f"{WIDTH}x{HEIGHT}", "-framerate", str(FPS), "-i", "-", "-an", "-c:v", "libx264",
+             "-video_size", f"{WIDTH}x{HEIGHT}", "-framerate", str(fps), "-i", "-", "-an", "-c:v", "libx264",
              "-preset", "medium", "-crf", "20", "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(temporary)]
     last = None
     try:
@@ -124,15 +128,17 @@ def render(scene, data_dir, output):
                               fill=INK, anchor="ra")
                     draw.line((34, 106, WIDTH - 34, 106), fill=LINE, width=2)
                     draw.line((WIDTH // 2, 118, WIDTH // 2, 734), fill=LINE, width=2)
-                    for col, label in enumerate(LABELS):
+                    for col, label in enumerate(labels):
                         frame = indices[label]
                         x = 35 + col * (WIDTH // 2)
                         elapsed = wall[label][frame]
-                        draw.text((x, 118), LABELS[label], font=heading, fill=INK)
+                        draw.text((x, 118), labels[label], font=heading, fill=INK)
                         draw.text((x + 650, 121), f"{time[frame]:.2f} s simulated", font=body, fill=INK, anchor="ra")
                         draw.text((x, 625), action_at(time[frame], garment, lift), font=body, fill=INK)
                         p95 = report[label]["timing"]["p95_ms"]
-                        draw.text((x, 657), f"Solver elapsed  {elapsed:.2f} s     Step p95  {p95:.2f} ms", font=body, fill=INK)
+                        params = f"     {report[label]['parameters']:,} params" if single_pass else ""
+                        draw.text((x, 657), f"Solver elapsed  {elapsed:.2f} s     Step p95  {p95:.2f} ms{params}",
+                                  font=body, fill=INK)
                         count_pose, count_path = (np.searchsorted(hits, frame, side="right") for hits in audits[label].values())
                         if lift is not None:
                             late = metrics["jitter"]["methods"][label]["by_cutoff_hz"]["20"]["settling"]["rms_mm"]
@@ -149,7 +155,8 @@ def render(scene, data_dir, output):
                         draw.rounded_rectangle((x, 724, x + 650, 734), 5, fill="#cfdce0")
                         progress = round(650 * time[frame] / time[-1])
                         if progress > 0:
-                            draw.rounded_rectangle((x, 724, x + progress, 734), 5, fill=BAR_COLORS[label])
+                            draw.rounded_rectangle((x, 724, x + progress, 734), 5,
+                                                   fill=BAR_COLORS["teacher10" if label == "teacher10" else "compact5"])
                     footnote = ("Same MuJoCo hand motion  /  Only two waistband grasp patches are constrained" if lift is not None
                                 else "Same MuJoCo hand motion and virtual guides  /  Solver time measured separately")
                     draw.text((35, 765), footnote, font=small, fill=MUTED)
@@ -175,10 +182,11 @@ def main():
     parser.add_argument("--scene", type=Path, default=ROBOT)
     parser.add_argument("--data", type=Path, default=OUTPUT)
     parser.add_argument("--output", type=Path, default=OUTPUT / "nedo-v0.10-robot-fold.gif")
+    parser.add_argument("--single-pass", action="store_true", help="Render the mixed-data one-pass benchmark")
     args = parser.parse_args()
     if args.output.suffix.lower() not in {".gif", ".mp4"}:
         parser.error("Output extension must be .gif or .mp4")
-    render(args.scene, args.data, args.output)
+    render(args.scene, args.data, args.output, single_pass=args.single_pass)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,194 @@
+"""Measure and audit the mixed-data Student on the fixed cloth and Panda tasks."""
+
+import argparse
+from hashlib import sha256
+import json
+from pathlib import Path
+
+import numpy as np
+import torch
+
+from benchmark_nedo_compact import HOLDOUT, PUBLIC_TEST, make_case
+from benchmark_nedo_robot_compact import robot_jitter, shared_controls, summaries
+from benchmark_nedo_speed_jitter import PIN_MARGIN_S, evaluation_windows, motion_metrics, stable_free_area
+from build_public_double_folds import layer_check
+from check_nedo_fold import ipc
+from evaluate_nedo_endtoend import archive, rollout
+from evaluate_public_cloth import model_from
+from nedo_compact import IterativeCloth
+from run_nedo_fold import WEIGHTS
+from run_nedo_robot_demo import CLOTH_Z, support_clearance
+from run_nedo_robot_four_layer import OUTPUT as SQUARE, audit_reference, stack_summary, write_json
+from run_nedo_robot_skirt import SCENE as SKIRT
+from run_nedo_robot_tshirt import SCENE as TSHIRT
+from train_nedo_mixed import MIXED, RUN
+from train_nedo_startup import capture_rollout
+from train_public_cloth import DESTINATION
+
+
+ROBOTS = {"robot-square": SQUARE, "robot-tshirt": TSHIRT, "robot-skirt": SKIRT}
+CASES = HOLDOUT + PUBLIC_TEST + tuple(ROBOTS)
+
+
+def setup(name, entries):
+    if name not in ROBOTS:
+        sim, geometry = make_case(name, entries)
+        return sim, geometry, {}
+    scene = ROBOTS[name]
+    ref, robot, _, targets, masks, active = shared_controls(scene, 4)
+    sim = IterativeCloth(ref["rest"], ref["faces"], targets, masks)
+    geometry = {"time_s": ref["time_s"], "active_grasp": active, "qpos": robot["qpos"], "grip_ids": ref["grip_ids"]}
+    fixture = json.loads((scene / "robot_metrics.json").read_text(encoding="utf-8"))
+    scenery = {"fixture": fixture}
+    if name == "robot-skirt":
+        scenery["lift"] = json.loads((scene / "source_metrics.json").read_text(encoding="utf-8"))
+    else:
+        geometry["floor_m"] = float(fixture["support_height_m"] - CLOTH_Z)
+        if name == "robot-tshirt":
+            geometry["guide_reference"] = ref["positions"]
+            scenery["garment"] = True
+    return sim, geometry, scenery
+
+
+def timing_case(name, output, entries, models, repeats):
+    sim, geometry, scenery = setup(name, entries)
+    time = geometry["time_s"]
+    warmup = min(90, len(time) - 1)
+    controls = sim.controls
+    try:
+        sim.controls = controls[:warmup]
+        sim.run(None, 10, capture_update=True)
+    finally:
+        sim.controls = controls
+    data = {"rest": sim.rest, "edges": sim.edges, "faces": sim.faces, "time_s": time,
+            "positions": sim.rest[None]}
+    options = {"robot": False, "device": "cuda", "floor": geometry.get("floor_m", -10.), "cuda_graph": True}
+    for model in models.values():
+        rollout(model, data | {"time_s": time[:warmup + 1]}, sim.masks[:warmup + 1], sim.targets[:warmup + 1],
+                **options, collect_positions=False)
+    samples = {key: [] for key in ("teacher10", *models)}
+    order = list(samples)
+    for run in range(repeats):
+        for index in range(len(order)):
+            key = order[(index + run) % len(order)]
+            if key == "teacher10":
+                latency, _ = sim.run(None, 10, capture_update=True)
+            else:
+                _, latency = rollout(models[key], data, sim.masks, sim.targets, **options, collect_positions=False)
+            samples[key].append(latency)
+    poses = {"teacher10": capture_rollout(sim, None, 10, capture_update=True)}
+    for key, model in models.items():
+        poses[key], _ = rollout(model, data, sim.masks, sim.targets, **options)
+    report = {"vertices": len(sim.rest), "physics_steps": len(time) - 1, "duration_s": float(time[-1]),
+              "scene": name, "warmup_steps": warmup, "methods": {}} | scenery
+    arrays = {**geometry, "rest": sim.rest, "faces": sim.faces, "edges": sim.edges,
+              "targets": sim.targets, "masks": sim.masks}
+    arrays.pop("spec", None)
+    for key, track in poses.items():
+        if not np.isfinite(track).all():
+            raise RuntimeError(f"{name}: {key} diverged")
+        timing, wall = summaries(np.asarray(samples[key]), time, {})
+        report["methods"][key] = {"timing": timing}
+        arrays[key + "_positions"] = track
+        arrays[key + "_wall_s"] = wall
+    if "spec" in geometry:
+        report["motion_end_s"] = geometry["spec"].get("duration_s")
+    ours_end = arrays["student_wall_s"][-1]
+    frame = np.searchsorted(arrays["teacher10_wall_s"], ours_end, side="right") - 1
+    report["teacher_simulated_s_at_student_finish"] = float(time[frame])
+    path = output / name
+    path.mkdir(parents=True, exist_ok=True)
+    np.savez_compressed(path / "rollout.npz", **arrays)
+    write_json(path / "timing.json", report)
+    print(name, {key: round(method["timing"]["p95_ms"], 3) for key, method in report["methods"].items()}, flush=True)
+
+
+def grade_case(name, output):
+    path = output / name
+    report = json.loads((path / "timing.json").read_text(encoding="utf-8"))
+    data = archive(path / "rollout.npz")
+    rest, faces, edges, time, masks = (data[key] for key in ("rest", "faces", "edges", "time_s", "masks"))
+    poses = {key: data[key + "_positions"] for key in report["methods"]}
+    if name in ROBOTS:
+        report["jitter"] = robot_jitter(rest, faces, time, masks, poses, lift=report.get("lift"))
+    else:
+        geometry = data | {"spec": {"duration_s": report["motion_end_s"]}}
+        bounds, windows = evaluation_windows(geometry)
+        hz = 1 / (time[1] - time[0])
+        weights = stable_free_area(rest, faces, masks, round(PIN_MARGIN_S * hz))
+        report["jitter"] = {"windows_s": bounds, "methods": {key: motion_metrics(x, windows, weights, hz)
+                                                              for key, x in poses.items()}}
+    free = ~masks
+    active = data["active_grasp"]
+    teacher = poses["teacher10"]
+    model_info = json.loads((output / "setup.json").read_text(encoding="utf-8"))["methods"]
+    for key, track in poses.items():
+        row = report["methods"][key]
+        row.update(model_info[key])
+        err = np.square(track - teacher).sum(axis=-1)
+        row["free_rollout_rmse_mm"] = float(1000 * np.sqrt(err[free].mean()))
+        row["free_final_rmse_mm"] = float(1000 * np.sqrt(err[-1, free[-1]].mean()))
+        row["peak_grasp_error_mm"] = float(1000 * np.linalg.norm((track - data["targets"])[active], axis=-1).max(initial=0))
+        row["ccd"] = audit_reference(track, rest, faces, edges)
+        if "guide_reference" in data:
+            row["final_stack"] = layer_check(rest, faces, data["guide_reference"][-1], track[-1], True)
+        elif name == "robot-square":
+            row["final_stack"] = stack_summary(track[-1], faces, False)
+        if name in ("robot-square", "robot-tshirt"):
+            row["table_clearance"] = support_clearance({"positions": track}, report["fixture"])
+        if name == "robot-skirt":
+            hem = rest[:, 1] <= np.quantile(rest[:, 1], .10)
+            first = np.searchsorted(time, report["lift"]["lift_start_s"])
+            row["hem_median_lift_mm"] = float(1000 * np.median(track[-1, hem, 1] - track[first, hem, 1]))
+    student, teacher = report["methods"]["student"], report["methods"]["teacher10"]
+    ratio = student["timing"]["p95_ms"] / teacher["timing"]["p95_ms"]
+    student["p95_ratio_to_nedo"] = ratio
+    student["meets_p95_goal"] = ratio <= .80
+    student["meets_self_collision_goal"] = not (student["ccd"]["pose_intersections_frames"]
+                                                or student["ccd"]["unsafe_committed_frame_segments"])
+    write_json(path / "metrics.json", report)
+    print(name, {key: (len(row["ccd"]["pose_intersections_frames"]),
+                       len(row["ccd"]["unsafe_committed_frame_segments"]))
+                 for key, row in report["methods"].items()}, flush=True)
+    return report
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("phase", choices=("timing", "audit"))
+    parser.add_argument("--dataset", type=Path, default=MIXED / "dataset.json")
+    parser.add_argument("--output", type=Path, default=RUN / "evaluation")
+    parser.add_argument("--before", type=Path, default=DESTINATION / "student.pt")
+    parser.add_argument("--checkpoint", type=Path, default=RUN / "student.pt")
+    parser.add_argument("--cases", nargs="+", choices=CASES, default=CASES)
+    parser.add_argument("--repeats", type=int, default=3)
+    args = parser.parse_args()
+    if args.repeats < 1:
+        parser.error("--repeats must be positive")
+    if args.phase == "audit":
+        ipc.set_logger_level(ipc.LoggerLevel.error)
+        for name in args.cases:
+            grade_case(name, args.output)
+        return
+    torch.set_num_threads(1)
+    torch.set_float32_matmul_precision("high")
+    manifest = json.loads(args.dataset.read_text(encoding="utf-8"))
+    entries = {row["name"]: row for row in manifest["episodes"]
+               if row["eligible"] and row["split"] == "test_public_fold"}
+    args.output.mkdir(parents=True, exist_ok=True)
+    models = {"previous": model_from(args.before), "student": model_from(args.checkpoint)}
+    teacher = sum(p.numel() for p in torch.load(WEIGHTS, map_location="cpu", weights_only=True)["network"].values())
+    weights = {"teacher10": WEIGHTS, "previous": args.before, "student": args.checkpoint}
+    counts = {"teacher10": teacher} | {k: sum(p.numel() for p in m.parameters()) for k, m in models.items()}
+    methods = {key: {"parameters": counts[key], "checkpoint_sha256": sha256(path.read_bytes()).hexdigest(),
+                     "passes": 10 if key == "teacher10" else 1, "dat": key == "teacher10"}
+               for key, path in weights.items()}
+    write_json(args.output / "setup.json", {"gpu": torch.cuda.get_device_name(), "pytorch": str(torch.__version__),
+                                           "repeats": args.repeats, "methods": methods, "cuda_graph": True,
+                                           "dataset_sha256": sha256(args.dataset.read_bytes()).hexdigest()})
+    for name in args.cases:
+        timing_case(name, args.output, entries, models, args.repeats)
+
+
+if __name__ == "__main__":
+    main()
