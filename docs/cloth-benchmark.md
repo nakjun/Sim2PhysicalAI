@@ -1,5 +1,7 @@
 # LiNE 천 시뮬레이션 벤치마크
 
+MSS·XPBD·VBD·NeDO·LiNE를 7개 조건에서 비교한 프레임 지연시간과 IPC 표본 경로를 확인할 수 있다. [비교 그래프](../readme.md#다섯-솔버-비교) · [35개 조합 계측 CSV](benchmarks/line-v0.13-five-solvers.csv)
+
 ## 실행과 결과
 
 - RTX 3070 Laptop 작업 환경의 PowerShell에서 다음 명령을 실행한다. 사각 천 5개 해상도와 티셔츠·스커트의 그립 재생을 MSS, XPBD, VBD, NeDO, LiNE로 비교한다.
@@ -10,7 +12,7 @@ wsl -d NeDO-Ubuntu -u nedo -- bash scripts/run_cloth_benchmark.sh
 
 - `--scene robot-tshirt` 또는 `--method line5`로 범위를 좁힐 수 있다. 기본 결과 폴더는 `outputs/cloth-benchmark/<실행시각>/`이다. 재개는 `--out <기존폴더>`와 동일한 장면·방법을 사용한다. `--plan`으로 실행 대상과 경로를 확인한다.
 - 기존 WSL Python과 LiNE v0.13 체크포인트, NeDO 원본 가중치, Newton 설치, 기록된 의복 그립 궤적을 사용한다. 설치 위치가 다른 머신에서는 `LINE_PYTHON`, `LINE_NEWTON_PYTHONPATH`, `LINE_BENCHMARK_CHECKPOINT`, `LINE_BENCHMARK_ARCHIVE`로 지정한다. Newton 소스 커밋 기록은 `LINE_NEWTON_SOURCE`에 지정한 체크아웃을 기준으로 한다.
-- `summary.csv`와 `summary.json`에 타이밍과 품질 지표가 들어 있다. `manifest.json`에 입력 자산·체크포인트의 SHA-256, 코드 버전, GPU와 드라이버를 기록한다. `gpu.csv`에는 GPU 온도·클럭·사용률·메모리 사용량을 5초 간격으로 기록한다. 각 타이밍 반복에 UTC 시작·종료 시각이 있어 GPU 기록과 대조할 수 있다. 사각 천을 포함하고 Matplotlib이 있는 환경에서는 `scaling.png`도 생성한다.
+- `summary.csv`와 `summary.json`에 타이밍과 품질 지표가 들어 있다. `manifest.json`에 입력 자산·체크포인트의 SHA-256, 코드 버전, GPU와 드라이버를 기록한다. `gpu.csv`에는 GPU 온도·클럭·사용률·메모리 사용량을 5초 간격으로 기록한다. 각 타이밍 반복에 UTC 시작·종료 시각이 있어 GPU 기록과 대조할 수 있다. Matplotlib이 있는 환경에서는 프레임 지연시간과 위험 프레임 경로 그래프를 따로 생성하며, 사각 천을 포함한 실행은 `scaling.png`도 생성한다.
 - 논문용 계측 전에는 전원 연결과 전력 모드를 고정하고, 학습·렌더링과 같은 별도 GPU 작업을 종료한다. 같은 조건에서 새 결과 폴더로 재실행하면 GPU 상태가 달랐던 반복을 확인할 수 있다. 스크립트는 자체 솔버를 하나씩 실행한다.
 
 ## 장면과 판정

@@ -26,6 +26,10 @@
 
 지연은 RTX 3070 Laptop GPU에서 90스텝 워밍업 후 각 모델을 두 번씩 실행한 스텝 p95의 중앙값이다. 각 장면의 영상용 재생에서 IPC를 검사했다. 속도 계측과 IPC·렌더링은 분리했다.
 
+![NeDO와 LiNE v0.13의 보류 장면별 물리 스텝 지연시간 p95](assets/v0.13-step-latency.png)
+
+![NeDO와 LiNE v0.13의 보류 장면별 IPC 위험 프레임 경로](assets/v0.13-unsafe-frame-paths.png)
+
 | 장면 | NeDO p95 (ms) | Student p95 (ms) | NeDO 위험 경로 | Student 교차 포즈 / 위험 경로 | 초기화 / 학습 업데이트 위험 이동 |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | 대각선 접기·밀기 | 26.55 | 10.71 | 0 | 0 / 0 | 0 / 0 |
