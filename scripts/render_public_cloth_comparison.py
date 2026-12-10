@@ -1,4 +1,4 @@
-"""Render synchronized NeDO / before / after rollouts from evaluated public cases."""
+"""Render synchronized NeDO and student rollouts from evaluated cloth cases."""
 
 import argparse
 import json
@@ -34,8 +34,9 @@ def selected_frames(data):
                            for chunk, count in zip(chunks, (35, 10, 15, 43, 12, 16))])
 
 
-def render(folder, methods=METHODS, *, mixed=False):
-    fps = 15 if mixed else FPS
+def render(folder, methods=METHODS, *, mixed=False, prediction_label=None):
+    paired = prediction_label is not None
+    fps = 15 if mixed and not paired else FPS
     source = "rollout.npz" if mixed else "comparison.npz"
     with np.load(folder / source) as raw:
         data = {key: raw[key] for key in raw.files}
@@ -43,6 +44,9 @@ def render(folder, methods=METHODS, *, mixed=False):
     if mixed:
         labels = {"gt": "teacher10", "before": "previous", "after": "student"}
         methods = (("gt", "GT / NeDO 10 + DAT"), ("before", "Pred / Before training"), ("after", "Pred / After training"))
+        if paired:
+            methods = (methods[0], ("after", prediction_label))
+            labels.pop("before")
         rows = metrics["methods"]
         audit = {key: rows[label]["ccd"] for key, label in labels.items()}
         for key, label in labels.items():
@@ -57,9 +61,10 @@ def render(folder, methods=METHODS, *, mixed=False):
     running_hits = {key: [np.bincount(audit[key][field], minlength=total).cumsum()
                           for field in ("pose_intersections_frames", "unsafe_committed_frame_segments")]
                     for key, _ in methods}
-    output = folder / "gt_before_after.mp4"
+    output = folder / ("gt_pred.mp4" if paired else "gt_before_after.mp4")
+    panel_width = WIDTH // len(methods)
     temporary = output.with_suffix(".tmp.mp4")
-    plotter = pv.Plotter(shape=(1, 3), off_screen=True, window_size=(WIDTH, SCENE_HEIGHT), border=False)
+    plotter = pv.Plotter(shape=(1, len(methods)), off_screen=True, window_size=(WIDTH, SCENE_HEIGHT), border=False)
     elements = {}
     faces = np.column_stack((np.full(len(data["faces"]), 3), data["faces"])).ravel()
     rest = data["rest"]
@@ -93,9 +98,15 @@ def render(folder, methods=METHODS, *, mixed=False):
                "-preset", "fast", "-crf", "18", "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(temporary)]
     try:
         with subprocess.Popen(command, stdin=subprocess.PIPE) as encoder:
-            frames = selected_frames(data)
-            if mixed:
-                frames = frames[np.linspace(0, len(frames) - 1, round(len(frames) * fps / FPS), dtype=int)]
+            if paired:
+                times = data["time_s"]
+                ticks = np.linspace(times[0], times[-1], round((times[-1] - times[0]) * fps) + 1)
+                frames = np.searchsorted(times, ticks)
+            else:
+                frames = selected_frames(data)
+                if mixed:
+                    indices = np.linspace(0, len(frames) - 1, round(len(frames) * fps / FPS), dtype=int)
+                    frames = frames[indices]
             for frame in frames:
                 for key, mesh in elements.items():
                     mesh.points = data[key][frame]
@@ -113,15 +124,15 @@ def render(folder, methods=METHODS, *, mixed=False):
                           fill=MUTED, font=small)
                 draw.line((30, 103, WIDTH - 30, 103), fill=LINE, width=2)
                 for col, (key, name) in enumerate(methods):
-                    x = 480 * col + 25
+                    x = panel_width * col + 25
                     draw.text((x, 118), name, fill=INK, font=label)
                     if col:
-                        draw.line((col * 480, 113, col * 480, 721), fill=LINE, width=2)
+                        draw.line((col * panel_width, 113, col * panel_width, 721), fill=LINE, width=2)
                     poses, paths = (series[frame] for series in running_hits[key])
                     color = "#a33e37" if poses or paths else "#227567"
                     draw.text((x, 626), f"IPC  {poses} intersecting poses / {paths} unsafe paths", fill=color, font=small)
                     row = metrics[key]
-                    timing_label = "Replay p95" if key == "gt" else "Step p95"
+                    timing_label = "Replay p95" if key == "gt" and not paired else "Step p95"
                     draw.text((x, 659), f"{timing_label} {row['step_p95_ms']:.2f} ms   •   Rollout RMSE {row['free_rmse_mm']:.1f} mm",
                               fill=INK, font=small)
                     if "final_stack" in row and frame == total - 1:
@@ -136,13 +147,14 @@ def render(folder, methods=METHODS, *, mixed=False):
                 raise RuntimeError(f"FFmpeg could not encode {output}")
     finally:
         plotter.close()
-    picture.save(folder / "gt_before_after_final.png")
+    picture.save(output.with_name(output.stem + "_final.png"))
     if mixed:
-        output = output.with_suffix(".gif")
-        write_gif(temporary, output)
-        temporary.unlink()
-    else:
-        temporary.replace(output)
+        gif = output.with_suffix(".gif")
+        write_gif(temporary, gif)
+        if not paired:
+            temporary.unlink()
+            return gif
+    temporary.replace(output)
     return output
 
 
@@ -192,7 +204,8 @@ def main():
     parser.add_argument("--compact-benchmark", type=Path)
     parser.add_argument("--compact-baseline", type=Path)
     parser.add_argument("--dataset", type=Path, default=PUBLIC_DATASET)
-    parser.add_argument("--mixed", action="store_true", help="Render the mixed-data one-pass benchmark")
+    parser.add_argument("--mixed", action="store_true", help="Render the mixed-data benchmark")
+    parser.add_argument("--prediction-label", help="Render only NeDO and this labeled mixed-data prediction as MP4 and GIF")
     args = parser.parse_args()
     if args.compact_benchmark is not None or args.compact_baseline is not None:
         if args.folders or args.compact_benchmark is None or args.compact_baseline is None:
@@ -201,8 +214,10 @@ def main():
         return
     if not args.folders:
         parser.error("Provide at least one comparison folder")
+    if args.prediction_label is not None and not args.mixed:
+        parser.error("--prediction-label requires --mixed")
     for folder in args.folders:
-        print(render(folder, mixed=args.mixed), flush=True)
+        print(render(folder, mixed=args.mixed, prediction_label=args.prediction_label), flush=True)
 
 
 if __name__ == "__main__":
