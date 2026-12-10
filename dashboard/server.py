@@ -12,6 +12,7 @@ from pathlib import Path
 import re
 import secrets
 import shutil
+from statistics import median
 import subprocess
 from threading import Lock
 from urllib.parse import parse_qs, urlsplit
@@ -139,26 +140,40 @@ def official_state(run, runtime_log):
 
 
 def robot_training_state(run):
+    stabilizing = (run / "stability" / "status.json").is_file()
+    multi = (run / "stability" / "multi" / "status.json").is_file()
     full = (run / "full" / "status.json").is_file()
-    training = run / "full" if full else run
+    training = run / "stability" / "multi" if multi else run / "stability" if stabilizing else run / "full" if full else run
+    tag = "양팔 포함 안정화 탐색" if multi else "안정화 탐색" if stabilizing else "본학습" if full else "파일럿"
     status_path = training / "status.json"
     status = read_json(status_path) or {}
     variant = status.get("variant")
     log = training / "train.jsonl"
-    points = []
+    trace = []
     for line in tail(log):
         try:
             row = json.loads(line)
-            if row.get("variant") == variant and type(row.get("step")) is int and isfinite(row["cumulative_loss"]):
-                points.append(row)
+            if type(row.get("step")) is int and isfinite(row["cumulative_loss"]):
+                trace.append(row)
         except (ValueError, TypeError, KeyError):
             continue
+    points = [row for row in trace if row.get("variant") == variant]
+    history = not points and bool(trace) and status.get("phase") in ("evaluation", "rendering", "complete")
+    if history:
+        variant = trace[-1]["variant"]
+        points = [row for row in trace if row.get("variant") == variant]
     updated = last_update(status_path) or last_update(run / "dataset.json")
+    recent_losses = sorted(point["loss"] for point in points[-40:]
+                           if isinstance(point.get("loss"), (int, float)) and isfinite(point["loss"]))
+    recent = ({"median": median(recent_losses), "p95": recent_losses[max(0, (95 * len(recent_losses) + 99) // 100 - 1)],
+               "count": len(recent_losses), "rejected": sum(point.get("rejected", 0) for point in points[-40:])}
+              if recent_losses else None)
     scenes = []
     for key, name in ROBOT_CASES.items():
-        full_result = run / "full" / "evaluation" / key
-        full_ready = (full_result / "repeatability.json").is_file() and (full_result / "gt_pred.gif").is_file()
-        folder = full_result if full_ready else run / "evaluation" / key
+        options = [("multi", run / "stability" / "multi" / "evaluation" / key),
+                   ("stability", run / "stability" / "evaluation" / key), ("full", run / "full" / "evaluation" / key)]
+        basis, folder = next(((basis, path) for basis, path in options if (path / "repeatability.json").is_file()
+                              and (path / "gt_pred.gif").is_file()), ("pilot", run / "evaluation" / key))
         record = read_json(folder / "repeatability.json") or {}
         methods = record.get("methods", {})
         student, teacher = (methods.get(method, {}) for method in ("student", "teacher10"))
@@ -166,27 +181,34 @@ def robot_training_state(run):
                        "poses": student.get("self_pose_max"), "paths": student.get("self_path_max"),
                        "robot_paths": student.get("robot_path_max"),
                        "jitter": student.get("final_rmse_pair_max_mm"), "direction": student.get("final_angle_pair_max_deg"),
-                       "full": full_ready,
-                       "video": (f"/media/{key}?run={ROBOT_VERSION}&basis={'full' if full_ready else 'pilot'}"
+                       "basis": basis,
+                       "video": (f"/media/{key}?run={ROBOT_VERSION}&basis={basis}"
                                  if (folder / "gt_pred.gif").is_file() else None)})
-    dataset = (read_json(run / "dataset.json") or {}).get("episodes", [])
+    if stabilizing:
+        data_file = run / "stability" / ("data-draped" if multi else "data-repaired") / "dataset.json"
+    else:
+        data_file = run / "dataset.json"
+    dataset = (read_json(data_file) or {}).get("episodes", [])
     prepared = len(dataset) or len(list((run / "episodes").glob("*.npz")))
     train_count = sum(row["split"] == "train" for row in dataset)
     validation_count = len(dataset) - train_count
     phases = {"data": "MuJoCo 학습 데이터 준비 중", "training": "무증류 학습 중", "validation": "검증 장면 재생 중",
               "evaluation": "보류 장면 반복 평가 중", "rendering": "비교 GIF 생성 중", "complete": "학습·평가 완료",
-              "error": "실행 오류 확인 중"}
+              "error": "실행 오류 확인 중", "cancelled": "사용자 요청으로 학습 중지"}
     phase = phases.get(status.get("phase"), phases["data"])
     if status.get("phase") in ("training", "validation"):
-        phase = f"{'본학습' if full else '파일럿'} · {phase}"
+        phase = f"{tag} · {phase}"
     return {"version": ROBOT_VERSION, "phase": phase,
             "errors": [status["error"]] if status.get("error") else [], "report": f"/report?run={ROBOT_VERSION}",
             "log": status.get("activity", []) + [f"{p['step']:,} 업데이트 · 누적 손실 {p['cumulative_loss']:.5g}" for p in points[-4:]],
             "robot": {"total": max(1, status.get("total", 15000)), "latest": points[-1] if points else None,
-                      "checkpoint": status.get("checkpoint"), "updated": updated.isoformat() if updated else None,
-                      "fresh": bool(updated and (datetime.now(timezone.utc) - updated).total_seconds() < 120),
+                      "checkpoint": points[-1]["step"] if history and stabilizing else status.get("checkpoint"),
+                      "updated": updated.isoformat() if updated else None,
+                      "fresh": bool(updated and status.get("phase") != "cancelled"
+                                    and (datetime.now(timezone.utc) - updated).total_seconds() < 120),
                       "points": points[-80:], "variant": variant, "prepared": prepared, "train": train_count,
-                      "validation": validation_count, "parameters": status.get("parameters", 29142)}, "scenes": scenes}
+                      "validation": validation_count, "parameters": status.get("parameters", 29142),
+                      "recent": recent if stabilizing else None, "history": history}, "scenes": scenes}
 
 
 def training_stage(path, name, total):
@@ -428,7 +450,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_body(200, (BASE / filename).read_bytes(), kind)
         key = path.removeprefix("/media/")
         if run == ROBOT_VERSION and key in ROBOT_CASES:
-            base = ROBOT_RUN / "full" if query.get("basis") == ["full"] else ROBOT_RUN
+            basis = query.get("basis", ["pilot"])[0]
+            base = (ROBOT_RUN / "stability" / "multi" if basis == "multi" else
+                    ROBOT_RUN / basis if basis in ("full", "stability") else ROBOT_RUN)
             video = base / "evaluation" / key / "gt_pred.gif"
             if video.is_file():
                 return self.send_body(200, video.read_bytes(), "image/gif")
@@ -437,7 +461,8 @@ class Handler(BaseHTTPRequestHandler):
             if path.is_file():
                 return self.send_body(200, path.read_bytes(), "image/gif")
         if path == "/report":
-            robot_report = "line-v0.14c.md" if (ROOT / "docs" / "line-v0.14c.md").is_file() else "line-v0.14c-training-guide.md"
+            robot_report = next((name for name in ("line-v0.14c-stability.md", "line-v0.14c.md", "line-v0.14c-training-guide.md")
+                                 if (ROOT / "docs" / name).is_file()), "line-v0.14c-training-guide.md")
             filename = (robot_report if use_robot else "line-v0.14b.md" if use_official else
                         f"nedo-{self.server.run.name}-five-updates.md")
             report = ROOT / "docs" / filename

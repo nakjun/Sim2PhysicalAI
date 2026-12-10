@@ -93,7 +93,7 @@ def configure_step(solver, control):
 
 
 @torch.no_grad()
-def roll_in_episode(root, row, model, vary_material=False):
+def roll_in_episode(root, row, model, vary_material=False, *, clean_contact_sampling=False):
     from nedo.state import State
 
     sim, cloth, _ = load_episode(root, row, model, vary_material)
@@ -120,7 +120,12 @@ def roll_in_episode(root, row, model, vary_material=False):
     activity = cloth["active_grasp"]
     events = np.flatnonzero(np.any(activity[1:] != activity[:-1], axis=1)) + 1
     near = torch.stack(near).cpu().numpy()
-    hottest = near[np.argsort(near[:, 0])[:max(1, len(near) // 4)], 1].astype(int)
+    if clean_contact_sampling:
+        near = near[(near[:, 0] >= -.003) & (near[:, 0] <= .006)]
+        order = np.argsort(np.abs(near[:, 0] - .0015))
+    else:
+        order = np.argsort(near[:, 0])
+    hottest = near[order[:max(1, len(near) // 4)], 1].astype(int)
     return TrainingEpisode(sim, cloth, states, events, hottest)
 
 
@@ -186,7 +191,7 @@ def cloth_contact_terms(solver, state, current, proposal):
     return contact_penalty(gaps, .0015)
 
 
-def differentiable_window(episode, model, start, horizon, with_contacts, perturbation=None):
+def differentiable_window(episode, model, start, horizon, with_contacts, perturbation=None, *, diagnostics=None):
     from nedo.state import History, State
     from line_robot_optimizer import robot_contact_features
 
@@ -256,7 +261,10 @@ def differentiable_window(episode, model, start, horizon, with_contacts, perturb
             strain = ((lengths / rest_lengths.clamp_min(.001) - 1.07).relu()).topk(max(1, len(edges) // 50)).values
             # A local acceleration penalty leaves physical low-frequency swing in the trajectory.
             acceleration = ((candidate - pos - dt * vel)[free] * 1000.).abs().mean()
-            term = term + .20 * robot + .12 * (direct + mid) + .20 * strain.square().mean() + .025 * acceleration
+            stretch = strain.square().mean()
+            term = term + .20 * robot + .12 * (direct + mid) + .20 * stretch + .025 * acceleration
+            if diagnostics is not None:
+                diagnostics.append(torch.stack((physical, robot, direct + mid, stretch, acceleration)).detach())
         terms.append(term)
         losses.append(physical.detach())
         vel = (candidate - pos) / dt

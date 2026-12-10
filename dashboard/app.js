@@ -48,7 +48,8 @@ function officialProgress(data) {
   progress.value = step;
   progress.setAttribute("aria-label", "무증류 학습 진행률");
   const top = make("div", undefined, "stage-top");
-  top.append(make("strong", data.variant ? `무증류 학습 · ${data.variant}` : "무증류 물리 학습"),
+  const stageName = data.history ? "마지막 학습 기록" : "무증류 학습";
+  top.append(make("strong", data.variant ? `${stageName} · ${data.variant}` : "무증류 물리 학습"),
     make("span", `${n.format(step)} / ${n.format(data.total)} 스텝 · ${(100 * step / data.total).toFixed(2)}%`));
   const checkpoint = data.checkpoint == null ? "저장된 체크포인트 없음" : `복구 지점 ${n.format(data.checkpoint)}스텝`;
   const backup = data.backup == null ? "" : ` · 이전 저장본 ${n.format(data.backup)}스텝`;
@@ -58,6 +59,10 @@ function officialProgress(data) {
   const loss = displayedLoss == null ? "—" : compactNumber.format(displayedLoss);
   const node = make("div", undefined, "stage official-stage");
   node.append(top, progress, make("small", `${data.variant ? "누적 손실" : "최근 손실"} ${loss} · ${checkpoint}${backup}${batch}${scale}`));
+  if (data.recent) {
+    const recent = data.recent;
+    node.append(make("small", `최근 ${recent.count}개 중앙값 ${compactNumber.format(recent.median)} · p95 ${compactNumber.format(recent.p95)} · 학습 창 제외 ${recent.rejected}개`));
+  }
   return node;
 }
 
@@ -180,7 +185,8 @@ function showRun(data) {
     byId("stages").replaceChildren(officialProgress(robot));
     plotLoss(robot.points, true);
     const audited = data.scenes.filter(scene => scene.student != null);
-    const basis = audited.length && audited.every(scene => scene.full) ? "본학습" : "파일럿";
+    const labels = {pilot: "파일럿", full: "본학습", stability: "안정화", multi: "안정화"};
+    const basis = audited.length && audited.every(scene => scene.basis === audited[0].basis) ? labels[audited[0].basis] : "";
     byId("counts").textContent = `${basis} 반복 평가 ${audited.length}/${data.scenes.length}`;
   } else {
     byId("stages").replaceChildren(...data.training.map(progress));
