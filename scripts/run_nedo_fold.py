@@ -125,12 +125,13 @@ class MovingBodyContact:
                                     self.all_planes.collision_displacement[:len(rest)],
                                     self.all_planes.collision_normals[:len(rest)])
 
-    def query(self, candidate, body_next, body_current):
+    def query(self, candidate, body_next, body_current, *, refit=True):
         positions = candidate
         if self.samples is not None:
             edges, faces = self.samples
             positions = torch.cat((candidate, candidate[edges].mean(1), candidate[faces].mean(1)))
-        self.backend.query_into(positions, body_next, body_current, self.all_planes, cull_radius=self.cull_radius)
+        self.backend.query_into(positions, body_next, body_current, self.all_planes,
+                                cull_radius=self.cull_radius, refit=refit)
         if self.samples is not None:
             self.clip_edges(candidate, body_current, body_next)
             self.apply_surface_contacts(positions)
@@ -143,7 +144,7 @@ class MovingBodyContact:
         device = str(candidate.device)
         contact = self.all_planes
         to_vectors = (candidate, body_current, body_next)
-        cloth, first, next_positions = (wp.from_torch(t, dtype=wp.vec3) for t in to_vectors)
+        cloth, first, next_positions = (wp.from_torch(t.contiguous(), dtype=wp.vec3) for t in to_vectors)
         with wp.ScopedStream(warp_stream(candidate.device), sync_enter=False, sync_exit=False):
             wp.launch(clip_robot_edges, (len(self.samples[0]), len(self.backend.components)),
                       inputs=[cloth, wp.from_torch(self.samples[0]), first, next_positions,
@@ -195,6 +196,7 @@ class FoldTrace:
         self.last_projection = None
         self.start_from_committed = False
         self.inertial_blend = 0.
+        self.robot_contact_response = "committed"
 
     def initial_candidate(self, positions, inertial, control):
         return self.constrain(positions.lerp(inertial, self.inertial_blend), control)
@@ -206,12 +208,13 @@ class FoldTrace:
             raise ValueError("Committed initialization expects DAT to be disabled")
         if self.prescribe_pins and self.has_pins:
             state.positions = self.constrain(state.positions, control)
-        if self.body_query is not None:
-            state.body_contact = self.body_query.query(state.positions, control.body_next, control.body_current)
         if state.previous_velocity is None:
             state.previous_velocity = state.velocity.clone()
         state.inertial, _ = self.predict(state, control)
         state.candidate = self.initial_candidate(state.positions, state.inertial, control).detach()
+        if self.body_query is not None:
+            query_at = state.positions if self.robot_contact_response == "committed" else state.candidate
+            state.body_contact = self.body_query.query(query_at, control.body_next, control.body_current)
         state.collision_snapshot = self.detect(state.positions)
         state.iteration = 0
         if state.history is None:
@@ -219,6 +222,10 @@ class FoldTrace:
 
     def iterate(self, state, control, *, compute_energy=False):
         from nedo.state import History
+
+        if self.body_query is not None and self.robot_contact_response == "candidate-midpoint" and state.iteration == 2:
+            state.body_contact = self.body_query.query(
+                state.candidate, control.body_next, control.body_current, refit=False)
         inputs = self.network_inputs(state, state.candidate)
         update, history = self.network_update(inputs)
         if self.trace_enabled:

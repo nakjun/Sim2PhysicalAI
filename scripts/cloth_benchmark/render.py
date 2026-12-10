@@ -13,6 +13,7 @@ from runner import ARCHIVE, OUT, STEPS_PER_FRAME
 from render_nedo_robot_compact import CLOTH_COLOR, write_gif
 from render_nedo_robot_demo import BG, INK, LINE, MUTED, RobotGeometry, font, make_panel, read_json
 from run_nedo_robot_demo import load_mujoco, to_world
+from run_nedo_robot_dangle import SCENE as DANGLE
 from run_nedo_robot_four_layer import OUTPUT as SQUARE
 from run_nedo_robot_skirt import SCENE as SKIRT
 from run_nedo_robot_tshirt import SCENE as TSHIRT
@@ -29,6 +30,7 @@ SCENES = {
     "robot-square": (SQUARE, "sheet", "Square cloth · two folds"),
     "robot-tshirt": (TSHIRT, "tshirt", "T-shirt · quarter fold"),
     "robot-skirt": (SKIRT, "skirt", "Skirt · lift and hold"),
+    "robot-dangle": (DANGLE, "dangle", "Single Panda · hanging cloth"),
 }
 PANEL_WIDTH, SCENE_HEIGHT, HEIGHT, FPS = 280, 275, 446, 15
 WIDTH = PANEL_WIDTH * len(METHODS)
@@ -66,8 +68,12 @@ def timeline(time, tracks):
 
 def render(case, directory, output):
     scene, kind, title = SCENES[case]
-    with np.load(ARCHIVE / case / "rollout.npz") as archive:
-        time, qpos, faces = (archive[key] for key in ("time_s", "qpos", "faces"))
+    if case == "robot-dangle":
+        with np.load(scene / "robot_motion.npz") as motion, np.load(scene / "suspension_reference.npz") as cloth:
+            time, qpos, faces = motion["time_s"], motion["qpos"], cloth["faces"]
+    else:
+        with np.load(ARCHIVE / case / "rollout.npz") as archive:
+            time, qpos, faces = (archive[key] for key in ("time_s", "qpos", "faces"))
     time = time - time[0]
     tracks = load_tracks(case, directory, len(time))
     frames, final_wall = timeline(time, tracks)

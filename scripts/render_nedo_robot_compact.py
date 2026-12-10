@@ -19,11 +19,18 @@ OUTPUT = ROBOT.parent.parent / "nedo-compact" / "startup-stability" / "robot-squ
 WIDTH, HEIGHT, SCENE_HEIGHT, FPS = 1440, 800, 465, 25
 LABELS = {"teacher10": "NeDO / 10 updates", "compact5": "Ours / 5 updates"}
 BAR_COLORS = {"teacher10": "#376484", "compact5": "#22896f"}
-CLOTH_COLOR = {"tshirt": "#F7A620", "sheet": "#169FE8", "skirt": "#EB3186"}
-SCENE_TITLE = {"tshirt": "T-shirt quarter fold", "sheet": "Two-grasp square fold", "skirt": "Two-hand skirt lift & hold"}
+CLOTH_COLOR = {"tshirt": "#F7A620", "sheet": "#169FE8", "skirt": "#EB3186", "dangle": "#0FBFA8"}
+SCENE_TITLE = {"tshirt": "T-shirt quarter fold", "sheet": "Two-grasp square fold",
+               "skirt": "Two-hand skirt lift & hold", "dangle": "Single-point hanging cloth"}
 
 
-def action_at(time, garment, lift):
+def action_at(time, garment, lift, dangle=False):
+    if dangle:
+        if time < lift["lift_start_s"]:
+            return "One Panda holds a single cloth vertex"
+        if time < lift["hold_start_s"]:
+            return "Lift and move sideways"
+        return "Gripper stopped  /  Cloth swinging freely"
     if lift is not None:
         if time < lift["lift_start_s"]:
             return "Both hands grasp the waistband"
@@ -63,8 +70,9 @@ def render(scene, data_dir, output, *, mixed=False, simulation_only=False, label
         poses = {label: data[label + "_positions"] for label in labels}
         wall = {label: data[label + "_wall_s"] for label in labels}
     garment = "garment" in metrics
+    dangle = bool(metrics.get("dangle", False))
     lift = metrics.get("lift")
-    scene_type = "skirt" if lift is not None else ("tshirt" if garment else "sheet")
+    scene_type = "dangle" if dangle else ("skirt" if lift is not None else ("tshirt" if garment else "sheet"))
     audits = {label: {key: np.asarray(report[label]["ccd"][key], dtype=int)
                       for key in ("pose_intersections_frames", "unsafe_committed_frame_segments")}
               for label in labels}
@@ -84,7 +92,10 @@ def render(scene, data_dir, output, *, mixed=False, simulation_only=False, label
         plotter.subplot(0, col)
         panels[label] = make_panel(plotter, robot, start_points, {"positions": points, "faces": faces}, robot_cfg,
                                    cloth_color=cloth_color)
-        if lift is not None:
+        if dangle:
+            plotter.camera_position = [(1.50, -1.14, 1.47), (-.10, .20, .88), (0.0, 0.0, 1.0)]
+            plotter.camera.parallel_scale = .71
+        elif lift is not None:
             plotter.camera_position = [(2.30, -.38, 1.50), (0.0, 0.0, .77), (0.0, 0.0, 1.0)]
             plotter.camera.parallel_scale = .79
         else:
@@ -149,7 +160,7 @@ def render(scene, data_dir, output, *, mixed=False, simulation_only=False, label
                         elapsed = wall[label][frame]
                         draw.text((x, 118), labels[label], font=heading, fill=INK)
                         draw.text((x + 650, 121), f"{time[frame]:.2f} s simulated", font=body, fill=INK, anchor="ra")
-                        draw.text((x, 625), action_at(time[frame], garment, lift), font=body, fill=INK)
+                        draw.text((x, 625), action_at(time[frame], garment, lift, dangle), font=body, fill=INK)
                         if not simulation_only:
                             p95 = report[label]["timing"]["p95_ms"]
                             params = f"     {report[label]['parameters']:,} params" if mixed else ""
@@ -183,6 +194,8 @@ def render(scene, data_dir, output, *, mixed=False, simulation_only=False, label
                                 else "Same MuJoCo hand motion and virtual guides  /  Solver time measured separately")
                     if robot_audits:
                         footnote = "Same MuJoCo motion  /  Moving Panda collision shapes supplied to both solvers"
+                    if dangle:
+                        footnote = "One prescribed grasp vertex  /  Same MuJoCo arm and collider motion"
                     draw.text((35, 765), footnote, font=small, fill=MUTED)
                     last = frame_key
                 if frame_index == poster_frame:

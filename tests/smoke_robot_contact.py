@@ -56,7 +56,8 @@ def test_surface_sampling():
     assert torch.all(((points[:, None] - vertices.collision_points) * vertices.collision_normals).sum(-1) > 0)
     assert torch.all(((points[:, None] - surface.collision_points) * surface.collision_normals).sum(-1) < 0)
     # The long first edge clips the solid although its midpoint and the face centroid are outside.
-    points = torch.tensor([[-.03, 0., .005], [.18, 0., .005], [-.03, 0., .36]], device="cuda")
+    points = torch.tensor([[-.03, .18, -.03], [0., 0., 0.], [.005, .005, .36]], device="cuda").T
+    assert not points.is_contiguous()
     surface = MovingBodyContact(BodyContactQuery(faces), points, .025, edges=edges, faces=triangles).query(points, body, body)
     gaps = ((points[:, None] - surface.collision_points) * surface.collision_normals).sum(-1)
     assert torch.all(gaps[:2] < 0) and gaps[2, 0] > 0, gaps

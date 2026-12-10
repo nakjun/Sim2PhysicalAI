@@ -32,6 +32,9 @@ def load_optimizer(checkpoint, device="cuda"):
     network.inertial_blend = float(state.get("inertial_blend", 0.))
     if not 0. <= network.inertial_blend <= 1.:
         raise ValueError("The inertial blend must be within [0, 1]")
+    network.robot_contact_response = state.get("robot_contact_response", "committed")
+    if network.robot_contact_response not in ("committed", "candidate", "candidate-midpoint"):
+        raise ValueError("Unknown learned optimizer robot contact response")
     return network
 
 
@@ -367,6 +370,7 @@ class FiveUpdateCloth(IterativeCloth):
                          body_motion=body_motion, body_surface_contacts=body_surface_contacts)
         self.solver.start_from_committed = True
         self.solver.inertial_blend = network.inertial_blend
+        self.solver.robot_contact_response = getattr(network, "robot_contact_response", "committed")
 
     def run(self, network=None, iterations=LEARNED_REFINEMENTS, *, dat=False, trace=False, capture_update=False):
         if (network is not None and network is not self.initial_network) or iterations != LEARNED_REFINEMENTS or dat:

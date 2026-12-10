@@ -21,14 +21,14 @@ sys.path.insert(0, str(ROOT / "scripts"))
 from robot_cloth_contact import PANDA_CONTACT_STIFFNESS, load_colliders, refine_robot_controls
 
 DEFAULT_CASES = ("square-21", "square-41", "square-61", "square-81", "square-101", "robot-tshirt", "robot-skirt")
-CASES = DEFAULT_CASES + ("robot-square",)
+CASES = DEFAULT_CASES + ("robot-square", "robot-dangle")
 DEFAULT_METHODS = ("mss", "xpbd", "vbd", "nedo10", "line5")
 SHARED_METHODS = ("vbd-shared5", "vbd-shared20")
 METHODS = DEFAULT_METHODS + ("nedo5", "nedo20") + SHARED_METHODS
 STEPS_PER_FRAME = 5
 FRAME_BUDGET_MS = 1000 / 60
 REPEATS = 3
-REFINED_ROBOT_CONTACT = os.environ.get("LINE_BENCHMARK_REFINED_ROBOT_CONTACT") == "true"
+REFINED_ROBOT_CONTACT = os.environ.get("LINE_BENCHMARK_REFINED_ROBOT_CONTACT", "true") == "true"
 
 
 def utc_timestamp():
@@ -68,6 +68,17 @@ def scene(case):
     if case.startswith("square-"):
         return square_geometry(int(case.split("-")[1]))
     path = ROBOT_COLLIDERS / f"{case}.npz"
+    if case == "robot-dangle":
+        from benchmark_nedo_robot_compact import shared_controls
+        from run_nedo_robot_dangle import SCENE
+
+        reference, robot, _, targets, masks, active = shared_controls(SCENE, 4)
+        data = {key: reference[key] for key in ("rest", "faces", "edges", "time_s", "grip_ids")}
+        data.update(load_colliders(path, data["time_s"], robot["qpos"]), targets=targets, masks=masks)
+        if REFINED_ROBOT_CONTACT:
+            data["masks"], _, data["guide_report"] = refine_robot_controls(targets, masks, active, data)
+            data["body_surface_contacts"] = True
+        return data
     with np.load(ARCHIVE / case / "rollout.npz") as archived:
         data = {name: archived[name] for name in ("rest", "faces", "edges", "targets", "masks", "time_s")}
         data.update(load_colliders(path, data["time_s"], archived["qpos"]))
@@ -238,7 +249,14 @@ def input_manifest(cases, methods, metadata):
         from run_nedo_fold import WEIGHTS
         sources["nedo_checkpoint"] = WEIGHTS
     for case in cases:
-        if not case.startswith("square-"):
+        if case == "robot-dangle":
+            from run_nedo_robot_dangle import SCENE
+
+            sources[f"{case}_trace"] = SCENE / "robot_motion.npz"
+            sources[f"{case}_cloth"] = SCENE / "suspension_reference.npz"
+            sources[f"{case}_fixture"] = SCENE / "source_metrics.json"
+            sources[f"{case}_colliders"] = ROBOT_COLLIDERS / f"{case}.npz"
+        elif not case.startswith("square-"):
             sources[f"{case}_trace"] = ARCHIVE / case / "rollout.npz"
             sources[f"{case}_fixture"] = ARCHIVE / case / "metrics.json"
             sources[f"{case}_colliders"] = ROBOT_COLLIDERS / f"{case}.npz"
@@ -250,7 +268,7 @@ def input_manifest(cases, methods, metadata):
         "scripts/run_cloth_benchmark.sh", "scripts/cloth_benchmark/runner.py",
         "scripts/cloth_benchmark/newton_backend.py", "scripts/cloth_benchmark/shared_vbd.py", "scripts/cloth_benchmark/audit.py",
         "scripts/nedo_compact.py", "scripts/train_nedo_startup.py", "scripts/run_nedo_fold.py",
-        "scripts/run_nedo_hard_tests.py", "scripts/robot_cloth_contact.py",
+        "scripts/run_nedo_hard_tests.py", "scripts/robot_cloth_contact.py", "scripts/run_nedo_robot_dangle.py",
     )
     code = {name: sha256((ROOT / name).read_bytes()).hexdigest() for name in source_paths}
     identities = {}

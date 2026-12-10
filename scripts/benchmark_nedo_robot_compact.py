@@ -22,15 +22,18 @@ OUTPUT = COMPACT / "startup-stability" / "robot-square-fold"
 
 
 def shared_controls(scene, stride):
-    skirt = scene / "skirt_reference.npz"
-    if skirt.is_file():
-        reference = archive(skirt)
+    suspended = next((scene / filename for filename in ("skirt_reference.npz", "suspension_reference.npz")
+                      if (scene / filename).is_file()), None)
+    if suspended is not None:
+        reference = archive(suspended)
         robot = archive(scene / "robot_motion.npz")
         np.testing.assert_array_equal(robot["time_s"], reference["time_s"])
         actual = to_cloth(robot["actual_tcp_world_m"])
         targets = np.repeat(reference["rest"][None], len(actual), axis=0)
         pinned = np.zeros(targets.shape[:2], dtype=bool)
-        for arm, group in enumerate(np.split(reference["grip_ids"], [int(reference["grip_a_count"])])):
+        groups = ([reference["grip_ids"]] if actual.shape[1] == 1 else
+                  np.split(reference["grip_ids"], [int(reference["grip_a_count"])]))
+        for arm, group in enumerate(groups):
             targets[:, group] += (actual[:, arm] - actual[0, arm])[:, None, :]
             pinned[:, group] = True
         return reference, robot, actual, targets, pinned, pinned

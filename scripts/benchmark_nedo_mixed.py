@@ -19,6 +19,7 @@ from nedo_compact import FiveUpdateCloth, IterativeCloth, LEARNED_REFINEMENTS, l
 from robot_cloth_contact import audit_robot_contact, load_colliders, refine_robot_controls
 from run_nedo_fold import WEIGHTS
 from run_nedo_robot_demo import CLOTH_Z, support_clearance
+from run_nedo_robot_dangle import SCENE as DANGLE, dangle_motion_metrics
 from run_nedo_robot_four_layer import OUTPUT as SQUARE, audit_reference, stack_summary, write_json
 from run_nedo_robot_skirt import SCENE as SKIRT
 from run_nedo_robot_tshirt import SCENE as TSHIRT
@@ -27,8 +28,10 @@ from train_nedo_startup import capture_rollout
 from train_public_cloth import DESTINATION
 
 
-ROBOTS = {"robot-square": SQUARE, "robot-tshirt": TSHIRT, "robot-skirt": SKIRT}
-CASES = HOLDOUT + PUBLIC_TEST + tuple(ROBOTS)
+ROBOTS = {"robot-square": SQUARE, "robot-tshirt": TSHIRT, "robot-skirt": SKIRT, "robot-dangle": DANGLE}
+DEFAULT_CASES = HOLDOUT + PUBLIC_TEST + tuple(name for name in ROBOTS if name != "robot-dangle")
+CASES = DEFAULT_CASES + ("robot-dangle",)
+DEFAULT_ROBOT_COLLIDERS = SQUARE.parent / "colliders"
 
 
 def body_motion(geometry):
@@ -61,8 +64,10 @@ def setup(name, entries, robot_colliders=None, refined_robot_contact=False):
                                     "shapes": len(geometry["body_parts"]),
                                     "vertices": geometry["body_positions"].shape[1],
                                     "surface_samples": refined_robot_contact} | guide_report
-    if name == "robot-skirt":
+    if name in ("robot-skirt", "robot-dangle"):
         scenery["lift"] = json.loads((scene / "source_metrics.json").read_text(encoding="utf-8"))
+        if name == "robot-dangle":
+            scenery["dangle"] = True
     else:
         geometry["floor_m"] = float(fixture["support_height_m"] - CLOTH_Z)
         if name == "robot-tshirt":
@@ -198,6 +203,8 @@ def grade_case(name, output, student=None):
             hem = rest[:, 1] <= np.quantile(rest[:, 1], .10)
             first = np.searchsorted(time, report["lift"]["lift_start_s"])
             row["hem_median_lift_mm"] = float(1000 * np.median(track[-1, hem, 1] - track[first, hem, 1]))
+        if name == "robot-dangle":
+            row.update(dangle_motion_metrics(track, rest, time, data["grip_ids"], report["lift"]["hold_start_s"]))
     student, teacher = report["methods"]["student"], report["methods"]["teacher10"]
     ratio = student["timing"]["p95_ms"] / teacher["timing"]["p95_ms"]
     student["p95_ratio_to_nedo"] = ratio
@@ -223,19 +230,28 @@ def main():
     parser.add_argument("--output", type=Path, default=RUN / "evaluation")
     parser.add_argument("--before", type=Path, default=DESTINATION / "student.pt")
     parser.add_argument("--checkpoint", type=Path, default=RUN / "student.pt")
-    parser.add_argument("--cases", nargs="+", choices=CASES, default=CASES)
+    parser.add_argument("--cases", nargs="+", choices=CASES, default=DEFAULT_CASES)
     parser.add_argument("--repeats", type=int, default=3)
     parser.add_argument("--five", action="store_true", help="Use five-update checkpoints without DAT")
     parser.add_argument("--robot-colliders", type=Path, help="Directory of exported Panda collider motion for timing")
-    parser.add_argument("--refined-robot-contact", action="store_true",
-                        help="Sample cloth edges and faces and remove colliding virtual guide intervals")
+    contact = parser.add_mutually_exclusive_group()
+    contact.add_argument("--refined-robot-contact", action="store_true",
+                         help="Use edge and face contact and revise conflicting robot guides (default for robot five-update timing)")
+    contact.add_argument("--vertex-robot-contact", action="store_true",
+                         help="Replay the prior robot comparison with vertex contact and original guides")
+    contact.add_argument("--no-robot-contact", action="store_true",
+                         help="Replay the former gripper-only reference without Panda collision shapes")
     args = parser.parse_args()
     if args.repeats < 1:
         parser.error("--repeats must be positive")
     if args.robot_colliders is not None and (not args.five or args.phase != "timing"):
         parser.error("--robot-colliders requires five-update timing; audit uses the captured colliders")
-    if args.refined_robot_contact and args.robot_colliders is None:
-        parser.error("--refined-robot-contact requires --robot-colliders")
+    if (args.refined_robot_contact or args.vertex_robot_contact or args.no_robot_contact) and (
+        not args.five or args.phase != "timing"
+    ):
+        parser.error("Robot contact options require five-update timing; audit uses the captured configuration")
+    if args.no_robot_contact and args.robot_colliders is not None:
+        parser.error("--no-robot-contact cannot be combined with --robot-colliders")
     torch.set_num_threads(1)
     torch.set_float32_matmul_precision("high")
     if args.phase == "audit":
@@ -257,16 +273,23 @@ def main():
     teacher = sum(p.numel() for p in torch.load(WEIGHTS, map_location="cpu", weights_only=True)["network"].values())
     weights = {"teacher10": WEIGHTS, "previous": args.before, "student": args.checkpoint}
     counts = {"teacher10": teacher} | {k: sum(p.numel() for p in m.parameters()) for k, m in models.items()}
+    robot_colliders = args.robot_colliders
+    if robot_colliders is None and args.five and not args.no_robot_contact and any(name in ROBOTS for name in args.cases):
+        robot_colliders = DEFAULT_ROBOT_COLLIDERS
+    refined_robot_contact = robot_colliders is not None and not args.vertex_robot_contact
     methods = {key: {"parameters": counts[key], "checkpoint_sha256": sha256(path.read_bytes()).hexdigest(),
                      "passes": 10 if key == "teacher10" else LEARNED_REFINEMENTS if args.five else 1,
                      "dat": key == "teacher10"}
                for key, path in weights.items()}
+    if args.five:
+        for key, model in models.items():
+            methods[key]["robot_contact_response"] = model.robot_contact_response
     write_json(args.output / "setup.json", {"gpu": torch.cuda.get_device_name(), "pytorch": str(torch.__version__),
                                            "repeats": args.repeats, "methods": methods, "cuda_graph": True,
                                            "dataset_sha256": sha256(args.dataset.read_bytes()).hexdigest()})
     for name in args.cases:
         timing_case(name, args.output, entries, models, args.repeats, five=args.five,
-                    robot_colliders=args.robot_colliders, refined_robot_contact=args.refined_robot_contact)
+                    robot_colliders=robot_colliders, refined_robot_contact=refined_robot_contact)
 
 
 if __name__ == "__main__":

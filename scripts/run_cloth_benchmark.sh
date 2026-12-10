@@ -2,11 +2,12 @@
 set -euo pipefail
 
 usage() {
-    echo 'Usage: bash scripts/run_cloth_benchmark.sh [--shared-contact] [--robot-colliders DIR] [--refined-robot-contact] [--scene SCENE] [--method METHOD] [--out DIR] [--plan]'
-    echo 'Scenes: square-21 square-41 square-61 square-81 square-101 robot-tshirt robot-skirt robot-square'
+    echo 'Usage: bash scripts/run_cloth_benchmark.sh [--shared-contact] [--robot-colliders DIR] [--vertex-robot-contact] [--scene SCENE] [--method METHOD] [--out DIR] [--plan]'
+    echo 'Scenes: square-21 square-41 square-61 square-81 square-101 robot-tshirt robot-skirt robot-square robot-dangle'
     echo 'Methods: mss xpbd vbd nedo5 nedo10 nedo20 line5 vbd-shared5 vbd-shared20'
-    echo 'Repeat --scene or --method to select several. The default runs all scenes with the original five methods.'
+    echo 'Repeat --scene or --method to select several. Select robot-square or robot-dangle explicitly.'
     echo 'Use --shared-contact for LiNE, NeDO and integrated VBD in the same Warp runtime, each at five updates.'
+    echo 'Robot scenes use edge and face contact with feasible guide intervals by default. Use --vertex-robot-contact to replay the prior comparison.'
     echo 'Set --out to the same directory to resume a run with matching settings.'
 }
 
@@ -18,7 +19,7 @@ out="${LINE_BENCHMARK_OUTPUT:-$repo/outputs/cloth-benchmark/$(date +%Y%m%d-%H%M%
 robot_colliders="${LINE_BENCHMARK_ROBOT_COLLIDERS:-$repo/outputs/nedo-robot-demo/colliders}"
 plan=false
 shared_runtime=false
-refined_robot_contact=false
+refined_robot_contact=${LINE_BENCHMARK_REFINED_ROBOT_CONTACT:-true}
 while (($#)); do
     case $1 in
         --scene|--method|--out|--robot-colliders)
@@ -34,6 +35,7 @@ while (($#)); do
         --plan) plan=true; shift ;;
         --shared-contact) shared_runtime=true; shift ;;
         --refined-robot-contact) refined_robot_contact=true; shift ;;
+        --vertex-robot-contact) refined_robot_contact=false; shift ;;
         -h|--help) usage; exit 0 ;;
         *) echo "Unknown argument: $1" >&2; exit 2 ;;
     esac
@@ -56,7 +58,7 @@ for method in "${methods[@]}"; do
 done
 for scene in "${scenes[@]}"; do
     case $scene in
-        square-21|square-41|square-61|square-81|square-101|robot-tshirt|robot-skirt|robot-square) ;;
+        square-21|square-41|square-61|square-81|square-101|robot-tshirt|robot-skirt|robot-square|robot-dangle) ;;
         *) echo "Unknown scene: $scene" >&2; exit 2 ;;
     esac
 done

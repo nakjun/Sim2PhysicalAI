@@ -10,6 +10,7 @@ from runner import ARCHIVE, CASES, METHODS, OUT, scene
 from benchmark_nedo_robot_compact import robot_jitter
 from build_public_double_folds import layer_check
 from run_nedo_robot_demo import support_clearance
+from run_nedo_robot_dangle import SCENE as DANGLE, dangle_motion_metrics
 from run_nedo_robot_four_layer import probe_columns, stack_summary
 from robot_cloth_contact import audit_robot_contact
 
@@ -55,6 +56,10 @@ def quality(case, data, poses, reference, fixture):
         report["stack_matching_columns"] = int(stack["matched_rays"])
         report["stack_checked_columns"] = int(stack["reference_overlap_rays"])
         report.update(support_clearance({"positions": poses}, fixture["fixture"]))
+    elif case == "robot-dangle":
+        report.update(dangle_motion_metrics(poses, rest, time, data["grip_ids"], fixture["lift"]["hold_start_s"]))
+        motions = robot_jitter(rest, faces, time, masks, {"pose": poses}, lift=fixture["lift"])["methods"]["pose"]
+        report["settling_jitter_rms_mm"] = motions["by_cutoff_hz"]["20"]["settling"]["rms_mm"]
     else:
         motions = robot_jitter(rest, faces, time, masks, {"pose": poses}, lift=fixture["lift"])["methods"]["pose"]
         report["settling_jitter_rms_mm"] = motions["by_cutoff_hz"]["20"]["settling"]["rms_mm"]
@@ -72,7 +77,7 @@ def write_output(entries):
               "fold_crossing_ratio", "stack_matching_columns", "stack_checked_columns", "pin_peak_mm",
               "final_free_nedo_rmse_mm", "shape_reference_method", "frames_with_vertex_below_support_top", "settling_jitter_rms_mm",
               "tail_rms_mm_s", "hem_lift_mm", "robot_contact_shapes", "robot_penetrating_pose_count",
-              "robot_unsafe_path_count", "robot_max_vertex_penetration_mm")
+              "robot_unsafe_path_count", "robot_max_vertex_penetration_mm", "peak_swing_offset_mm", "tail_swing_rms_mm")
     with (OUT / "summary.csv").open("w", newline="", encoding="utf-8-sig") as stream:
         writer = csv.DictWriter(stream, fieldnames=fields, extrasaction="ignore")
         writer.writeheader()
@@ -91,7 +96,10 @@ def main():
         if not available:
             continue
         data = scene(case)
-        fixture = {} if case.startswith("square-") else json.loads((ARCHIVE / case / "metrics.json").read_text())
+        if case == "robot-dangle":
+            fixture = {"lift": json.loads((DANGLE / "source_metrics.json").read_text())}
+        else:
+            fixture = {} if case.startswith("square-") else json.loads((ARCHIVE / case / "metrics.json").read_text())
         reference = None
         reference_method = next((name for name in ("nedo10", "nedo5", "nedo20")
                                  if (OUT / f"{case}--{name}.npz").exists()), None)

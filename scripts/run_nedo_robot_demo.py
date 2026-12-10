@@ -50,7 +50,9 @@ def load_mujoco():
     return mujoco
 
 
-def build_scene(asset, output, *, bases=BASES, with_table=True):
+def build_scene(asset, output, *, bases=BASES, with_table=True, arms=ARMS):
+    if len(bases) != len(arms) or not arms or any(arm not in ARMS for arm in arms):
+        raise ValueError("Provide one base for each Panda arm")
     root = ET.parse(asset / "panda.xml").getroot()
     root.set("model", PROJECT_NAME)
     root.find("compiler").set("meshdir", (asset / "assets").resolve().as_posix())
@@ -63,7 +65,8 @@ def build_scene(asset, output, *, bases=BASES, with_table=True):
         original = list(group)
         for child in original:
             group.remove(child)
-        for arm, side, (base_x, base_y) in zip(ARMS, (1, -1), bases):
+        for arm, (base_x, base_y) in zip(arms, bases):
+            side = 1 if arm == "A" else -1
             for child in original:
                 copy = deepcopy(child)
                 for element in copy.iter():
@@ -141,7 +144,7 @@ def simulate(mj, model, ids, time, desired, *, jaw_command=None):
     if jaw_command is None:
         jaw_command = np.full((len(time), len(ids)), 12.75)
     ik_data = mj.MjData(model)
-    references = np.empty((len(time), 2, 7))
+    references = np.empty((len(time), len(ids), 7))
     for arm_idx, arm in enumerate(ids):
         seed = HOME
         for frame, target in enumerate(desired[:, arm_idx]):
