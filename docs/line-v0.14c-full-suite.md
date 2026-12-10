@@ -1,6 +1,6 @@
 # LiNE v0.14C · 보류 장면 전체 재평가
 
-티셔츠 데모는 목둘레 들기·당기기 장면으로 이어졌다. [새 장면의 비교 GIF와 수치](line-v0.14c-tshirt-neck-lift.md)
+티셔츠 데모는 목둘레 들기·당기기 장면으로 이어졌다. [현재 9개 장면 통합 평가](../readme.md#정량-평가--line-v014c) · [새 장면의 비교 GIF와 수치](line-v0.14c-tshirt-neck-lift.md)
 
 ## 비교 조건
 

@@ -1,6 +1,6 @@
 # LiNE 천 시뮬레이션 벤치마크
 
-MSS·XPBD·통합 VBD·NeDO·LiNE를 7개 조건에서 재측정했다. [비교 그래프](../readme.md#다섯-솔버-비교) · [35개 조합 계측 CSV](benchmarks/line-v0.13-shared-five-solvers.csv) · [실행별 지표와 입력 해시](benchmarks/line-v0.13-shared-five-solvers.json)
+MSS·XPBD·통합 VBD·NeDO·LiNE v0.13을 7개 조건에서 재측정했다. [비교 그래프와 GIF](line-v0.13-five-solvers.md) · [35개 조합 계측 CSV](benchmarks/line-v0.13-shared-five-solvers.csv) · [실행별 지표와 입력 해시](benchmarks/line-v0.13-shared-five-solvers.json)
 
 ## 실행과 결과
 
@@ -51,7 +51,7 @@ wsl -d NeDO-Ubuntu -u nedo -- bash scripts/run_cloth_benchmark.sh --shared-conta
 - LiNE는 NeDO 5회 대비 프레임 p95를 6개 조건에서 11.3–45.2% 줄였다. 10,201정점 재접기에서는 LiNE 174.22 ms, NeDO 137.90 ms로 LiNE가 26.3% 느렸다.
 - IPC 위험 표본이 0건인 조건은 LiNE 3/7, 통합 VBD 6/7, NeDO 7/7이었다. 사각 천 10,201정점에서 LiNE는 15/37, 티셔츠에서는 77/120개 경로가 위험으로 판정됐다. 통합 VBD는 티셔츠에서 1/120개였다.
 - 티셔츠의 첫 위험 표본은 첫 그립 해제(2.17초) 직후인 2.20초였다. 스커트 정지 구간의 20 Hz 고주파 변위 RMS는 LiNE 0.0438 mm, NeDO 5회 0.0010 mm였다.
-- README 동시 재생은 시뮬레이션 시각과 누적 솔버 시간을 차례로 비교한다. 누적 시간에는 3회 계측 중 총 계산 시간이 중앙값인 실제 실행을 사용한다. 사각 천 1,089정점의 양팔 4겹 접기는 데모용 별도 장면으로 같은 설정에서 계측한다.
+- v0.13 동시 재생은 시뮬레이션 시각과 누적 솔버 시간을 차례로 비교한다. 누적 시간에는 3회 계측 중 총 계산 시간이 중앙값인 실제 실행을 사용한다. 사각 천 1,089정점의 양팔 4겹 접기는 데모용 별도 장면으로 같은 설정에서 계측한다. [v0.13 동시 재생](line-v0.13-five-solvers.md#다섯-솔버-동시-재생)
 
 | 사각 천 양팔 4겹 접기 | MSS | XPBD | VBD 5 + DAT | NeDO 5 + DAT | LiNE 5 |
 | --- | ---: | ---: | ---: | ---: | ---: |
