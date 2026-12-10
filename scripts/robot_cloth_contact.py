@@ -46,7 +46,7 @@ def collision_hull(mj, model, geom):
     return local[hull.vertices], remap[faces]
 
 
-def export_colliders(scene, output):
+def export_colliders(scene, output, *, include_worktop=False):
     mj = load_mujoco()
     model = mj.MjModel.from_xml_path(str(scene / "workcell.xml"))
     with np.load(scene / "robot_motion.npz") as archive:
@@ -56,8 +56,11 @@ def export_colliders(scene, output):
     vertices, face_offsets = 0, [0]
     for geom in np.flatnonzero(model.geom_contype | model.geom_conaffinity):
         name = mj.mj_id2name(model, mj.mjtObj.mjOBJ_BODY, model.geom_bodyid[geom])
-        if name is None or not name.startswith(tuple(f"{arm}_" for arm in ARMS)):
-            continue
+        if not (name and name.startswith(tuple(f"{arm}_" for arm in ARMS))):
+            geom_name = mj.mj_id2name(model, mj.mjtObj.mjOBJ_GEOM, geom)
+            if not include_worktop or geom_name != "worktop":
+                continue
+            name = "worktop"
         local, faces = collision_hull(mj, model, geom)
         hulls.append((geom, local, slice(vertices, vertices + len(local))))
         all_faces.append(faces + vertices)
@@ -76,7 +79,7 @@ def export_colliders(scene, output):
     np.savez_compressed(output, time_s=time, qpos=qpos, body_positions=positions,
                         body_faces=np.concatenate(all_faces).astype(np.int32),
                         body_face_offsets=np.asarray(face_offsets, dtype=np.int32), body_parts=np.asarray(parts))
-    print(f"{scene.name}: {len(parts)} Panda collision shapes, {vertices} vertices, {len(time)} poses", flush=True)
+    print(f"{scene.name}: {len(parts)} collision shapes, {vertices} vertices, {len(time)} poses", flush=True)
 
 
 def interior_depths(cloth, body, faces_by_part, part_vertices):
@@ -149,12 +152,17 @@ def cross_collision_mesh(ipc, cloth, cloth_faces, cloth_edges, body, faces):
     return mesh, vertices
 
 
-def audit_robot_contact(positions, cloth_faces, cloth_edges, collider, fixed):
+def audit_robot_contact(positions, cloth_faces, cloth_edges, collider, fixed, *, worktop=False):
     """Check cross-surface IPC and strict vertex containment in the colliders."""
     from check_nedo_fold import ipc
 
     body_positions, body_faces, offsets, names = (collider[name] for name in COLLIDER_FIELDS)
-    faces_by_part = np.split(body_faces, offsets[1:-1])
+    names = np.asarray(names, dtype=str)
+    selected = np.char.startswith(names, "worktop/") == worktop
+    names = names[selected]
+    faces_by_part = [faces for faces, keep in zip(np.split(body_faces, offsets[1:-1]), selected) if keep]
+    if not faces_by_part:
+        raise ValueError("Contact audit requires the selected collision shapes")
     part_vertices = [np.unique(faces) for faces in faces_by_part]
     lower = np.stack([body_positions[:, ids].min(axis=1) for ids in part_vertices], axis=1)
     upper = np.stack([body_positions[:, ids].max(axis=1) for ids in part_vertices], axis=1)

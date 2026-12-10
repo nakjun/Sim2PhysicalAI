@@ -50,7 +50,7 @@ def load_mujoco():
     return mujoco
 
 
-def build_scene(asset, output, *, bases=BASES, with_table=True, arms=ARMS):
+def build_scene(asset, output, *, bases=BASES, with_table=True, arms=ARMS, table_x=TABLE_X, table_y=TABLE_Y):
     if len(bases) != len(arms) or not arms or any(arm not in ARMS for arm in arms):
         raise ValueError("Provide one base for each Panda arm")
     root = ET.parse(asset / "panda.xml").getroot()
@@ -82,8 +82,9 @@ def build_scene(asset, output, *, bases=BASES, with_table=True, arms=ARMS):
                 group.append(copy)
     world = root.find("worldbody")
     if with_table:
-        ET.SubElement(world, "geom", name="worktop", type="box", pos=f"{np.mean(TABLE_X)} 0 {TABLE_Z - 0.027}",
-                      size=f"{np.ptp(TABLE_X)/2} {np.ptp(TABLE_Y)/2} 0.027", rgba="0.76 0.8 0.83 1")
+        ET.SubElement(world, "geom", name="worktop", type="box",
+                      pos=f"{np.mean(table_x)} {np.mean(table_y)} {TABLE_Z - 0.027}",
+                      size=f"{np.ptp(table_x)/2} {np.ptp(table_y)/2} 0.027", rgba="0.76 0.8 0.83 1")
     output.mkdir(parents=True, exist_ok=True)
     scene = output / "workcell.xml"
     ET.indent(root)

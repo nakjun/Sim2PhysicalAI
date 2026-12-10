@@ -34,6 +34,8 @@ OFFICIAL_VERSION = "v0.14B"
 ROBOT_VERSION = "v0.14C"
 ROBOT_RUN = ROOT / "outputs" / "line-v014c"
 ROBOT_CASES = {"robot-dangle": "한 점 매달기", "robot-square": "양팔 사각 천 접기"}
+NECK_LIFT = "robot-tshirt-neck-lift"
+NECK_LIFT_LABEL = "티셔츠 목둘레 들기·당기기"
 ROBOT_SUITE_CASES = ROBOT_CASES | CASES
 OFFICIAL_STEPS = 500_000
 OFFICIAL_BATCH_SIZE = 8
@@ -170,11 +172,18 @@ def robot_training_state(run):
                "count": len(recent_losses), "rejected": sum(point.get("rejected", 0) for point in points[-40:])}
               if recent_losses else None)
     suite = run / "stability" / "full-suite"
+    pickup = run / "stability" / "tshirt-neck-lift-final" / NECK_LIFT
     suite_active = (suite / "setup.json").is_file()
+    pickup_ready = (pickup / "metrics.json").is_file() and (pickup / "gt_pred.gif").is_file()
+    board_cases = ROBOT_SUITE_CASES if suite_active else ROBOT_CASES
+    if pickup_ready:
+        board_cases = {NECK_LIFT if key == "robot-tshirt" else key:
+                       NECK_LIFT_LABEL if key == "robot-tshirt" else name for key, name in board_cases.items()}
+        board_cases[NECK_LIFT] = NECK_LIFT_LABEL
     scenes = []
-    for key, name in (ROBOT_SUITE_CASES if suite_active else ROBOT_CASES).items():
-        if suite_active and key not in ROBOT_CASES:
-            folder = suite / key
+    for key, name in board_cases.items():
+        if key not in ROBOT_CASES:
+            folder = pickup if key == NECK_LIFT else suite / key
             record = read_json(folder / "metrics.json") or read_json(folder / "timing.json") or {}
             methods = record.get("methods", {})
             student, teacher = (methods.get(method, {}) for method in ("student", "teacher10"))
@@ -476,11 +485,13 @@ class Handler(BaseHTTPRequestHandler):
             filename, kind = static[path]
             return self.send_body(200, (BASE / filename).read_bytes(), kind)
         key = path.removeprefix("/media/")
-        if run == ROBOT_VERSION and key in ROBOT_SUITE_CASES:
+        if run == ROBOT_VERSION and (key == NECK_LIFT or key in ROBOT_SUITE_CASES):
             basis = query.get("basis", ["pilot"])[0]
             base = (ROBOT_RUN / "stability" / "multi" if basis == "multi" else
                     ROBOT_RUN / basis if basis in ("full", "stability") else ROBOT_RUN)
             directory = ROBOT_RUN / "stability" / "full-suite" if basis == "suite" else base / "evaluation"
+            if key == NECK_LIFT and basis == "suite":
+                directory = ROBOT_RUN / "stability" / "tshirt-neck-lift-final"
             video = directory / key / "gt_pred.gif"
             if video.is_file():
                 return self.send_body(200, video.read_bytes(), "image/gif")

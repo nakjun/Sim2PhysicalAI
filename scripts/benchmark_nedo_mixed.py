@@ -23,6 +23,7 @@ from run_nedo_robot_dangle import SCENE as DANGLE, dangle_motion_metrics
 from run_nedo_robot_four_layer import OUTPUT as SQUARE, audit_reference, stack_summary, write_json
 from run_nedo_robot_skirt import SCENE as SKIRT
 from run_nedo_robot_tshirt import SCENE as TSHIRT
+from run_nedo_robot_tshirt_lift import CASE as TSHIRT_LIFT_CASE, SCENE as TSHIRT_LIFT
 from train_nedo_mixed import MIXED, RUN
 from train_nedo_startup import capture_rollout
 from train_public_cloth import DESTINATION
@@ -30,7 +31,8 @@ from train_public_cloth import DESTINATION
 
 ROBOTS = {"robot-square": SQUARE, "robot-tshirt": TSHIRT, "robot-skirt": SKIRT, "robot-dangle": DANGLE}
 DEFAULT_CASES = HOLDOUT + PUBLIC_TEST + tuple(name for name in ROBOTS if name != "robot-dangle")
-CASES = DEFAULT_CASES + ("robot-dangle",)
+ROBOTS[TSHIRT_LIFT_CASE] = TSHIRT_LIFT
+CASES = DEFAULT_CASES + ("robot-dangle", TSHIRT_LIFT_CASE)
 DEFAULT_ROBOT_COLLIDERS = SQUARE.parent / "colliders"
 
 
@@ -44,6 +46,8 @@ def setup(name, entries, robot_colliders=None, refined_robot_contact=False):
     if name not in ROBOTS:
         sim, geometry = make_case(name, entries)
         return sim, geometry, {}
+    if name == TSHIRT_LIFT_CASE and not refined_robot_contact:
+        raise ValueError("The tabletop pickup requires robot and worktop surface contacts")
     scene = ROBOTS[name]
     ref, robot, _, targets, masks, active = shared_controls(scene, 4)
     geometry = {"time_s": ref["time_s"], "active_grasp": active, "qpos": robot["qpos"], "grip_ids": ref["grip_ids"]}
@@ -64,10 +68,12 @@ def setup(name, entries, robot_colliders=None, refined_robot_contact=False):
                                     "shapes": len(geometry["body_parts"]),
                                     "vertices": geometry["body_positions"].shape[1],
                                     "surface_samples": refined_robot_contact} | guide_report
-    if name in ("robot-skirt", "robot-dangle"):
+    if name in ("robot-skirt", "robot-dangle", TSHIRT_LIFT_CASE):
         scenery["lift"] = json.loads((scene / "source_metrics.json").read_text(encoding="utf-8"))
         if name == "robot-dangle":
             scenery["dangle"] = True
+        if name == TSHIRT_LIFT_CASE:
+            scenery["neck_lift"] = True
     else:
         geometry["floor_m"] = float(fixture["support_height_m"] - CLOTH_Z)
         if name == "robot-tshirt":
@@ -177,6 +183,8 @@ def grade_case(name, output, student=None, *, compare_audit_replay=False):
             iteration_audit["ordinary_replay_ccd"] = audit_reference(ordinary, rest, faces, edges)
             if "body_positions" in data:
                 iteration_audit["ordinary_replay_robot_ccd"] = audit_robot_contact(ordinary, faces, edges, data, masks)
+                if name == TSHIRT_LIFT_CASE:
+                    iteration_audit["ordinary_replay_worktop_ccd"] = audit_robot_contact(ordinary, faces, edges, data, masks, worktop=True)
             iteration_audit["ordinary_to_traced_final_rmse_mm"] = float(1000 * np.sqrt(np.square(
                 ordinary[-1, ~masks[-1]] - positions[-1, ~masks[-1]]).sum(axis=-1).mean()))
         data["student_positions"] = positions
@@ -223,6 +231,17 @@ def grade_case(name, output, student=None, *, compare_audit_replay=False):
             row["hem_median_lift_mm"] = float(1000 * np.median(track[-1, hem, 1] - track[first, hem, 1]))
         if name == "robot-dangle":
             row.update(dangle_motion_metrics(track, rest, time, data["grip_ids"], report["lift"]["hold_start_s"]))
+        if name == TSHIRT_LIFT_CASE:
+            row["worktop_ccd"] = audit_robot_contact(track, faces, edges, data, masks, worktop=True)
+            row["table_clearance"] = support_clearance({"positions": track}, report["fixture"])
+            grasp_frame = np.searchsorted(time, report["lift"]["grasp_start_s"])
+            pull_frame = np.searchsorted(time, report["lift"]["pull_start_s"])
+            site = int(data["grip_ids"][0])
+            grip = track[:, site]
+            row["grasp_engagement_gap_mm"] = float(1000 * np.linalg.norm(grip[max(0, grasp_frame - 1)] - data["targets"][grasp_frame, site]))
+            row["grip_lift_mm"] = float(1000 * (grip[-1, 1] - grip[grasp_frame, 1]))
+            row["grip_pull_mm"] = float(1000 * np.linalg.norm(grip[-1, [0, 2]] - grip[pull_frame, [0, 2]]))
+            row["center_lift_mm"] = float(1000 * (track[-1, :, 1] - track[0, :, 1]).mean())
     student, teacher = report["methods"]["student"], report["methods"]["teacher10"]
     ratio = student["timing"]["p95_ms"] / teacher["timing"]["p95_ms"]
     student["p95_ratio_to_nedo"] = ratio

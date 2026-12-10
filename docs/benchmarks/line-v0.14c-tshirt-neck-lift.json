@@ -1,0 +1,249 @@
+{
+  "scene": "robot-tshirt-neck-lift",
+  "vertices": 750,
+  "physics_steps": 990,
+  "duration_s": 3.3,
+  "mesh_sha256": "782123bd2dfbcf149b3d470462c2039e6f1d59249473136bd2de456a64c1948c",
+  "control_sha256": "1e0a17bab3b2265c5eee346dff86b54fcb115e92750f1eba508ba999826d9f8a",
+  "fixture": {
+    "tracking_rms_mm": [
+      0.22861592012555704
+    ],
+    "tracking_peak_mm": [
+      0.5548080268200425
+    ],
+    "tracking_final_mm": [
+      0.024951080077324553
+    ],
+    "minimum_arm_joint_limit_margin_rad": 0.993456855885618,
+    "contacts": {
+      "arm_arm_substeps": 0,
+      "arm_table_substeps": 0,
+      "self_contact_substeps": 0
+    },
+    "bases_xy_m": [
+      [
+        0.105,
+        0.55
+      ]
+    ],
+    "support_x_m": [
+      -0.64,
+      -0.075
+    ],
+    "support_y_m": [
+      -0.34,
+      0.34
+    ],
+    "support_height_m": 0.75,
+    "arm_order": [
+      "A"
+    ]
+  },
+  "lift": {
+    "source": "https://github.com/isantesteban/vto-dataset/blob/2386902f7686599f01c31dbdd8377a8cfe4e04ca/tshirt/tshirt.obj",
+    "mesh_sha256": "087cfe76d1b001b29de2b8c68b157615e1cecc80a9861b11db28a65263511288",
+    "original_vertices": 4424,
+    "vertices": 750,
+    "faces": 1456,
+    "grasp_vertices": [
+      471
+    ],
+    "grasp_start_s": 0.0,
+    "lift_start_s": 0.3,
+    "pull_start_s": 1.45,
+    "hold_start_s": 2.05,
+    "end_s": 3.3,
+    "target_lift_m": 0.15,
+    "target_pull_m": 0.045,
+    "tcp_to_grasp_m": 0.008,
+    "measured_grip_lift_mm": 149.99949539363533,
+    "measured_pull_mm": 45.06154412842872,
+    "engagement_offset_mm": 0.002890014820700613
+  },
+  "robot_contact": {
+    "colliders_sha256": "6a3f9468de70d72b9f7ea86813a82f1dca28a97291d2f677ee3564177e564784",
+    "shapes": 24,
+    "vertices": 1371,
+    "surface_samples": true,
+    "removed_guide_vertices": 0,
+    "removed_guide_vertex_frames": 0,
+    "grasp_conflict_frames": 0,
+    "released_grasp_patch_vertices": 0
+  },
+  "teacher_simulated_s_at_student_finish": 1.64,
+  "setup": {
+    "gpu": "NVIDIA GeForce RTX 3070 Laptop GPU",
+    "pytorch": "2.14.1+cu126",
+    "repeats": 3,
+    "methods": {
+      "teacher10": {
+        "parameters": 113574,
+        "checkpoint_sha256": "2be06733c735120e89ad008b1a79e216290a3026db9b83d5cb6389e06b3c498f",
+        "passes": 10,
+        "dat": true
+      },
+      "student": {
+        "parameters": 29142,
+        "checkpoint_sha256": "58848208dba6bc977c0a7995e9c2b724aa1819f6058fda5ed015fb3f0dc5303b",
+        "passes": 5,
+        "dat": false,
+        "robot_contact_response": "committed"
+      }
+    },
+    "cuda_graph": true,
+    "dataset_sha256": "8d8d4e43a313f7437f1980162139a054cb0ec8a786db23a897eee0cfa0fafb05"
+  },
+  "methods": {
+    "teacher10": {
+      "timing": {
+        "p50_ms": 14.585608000004413,
+        "p95_ms": 24.928532200021888,
+        "total_ms": 15191.220994001014,
+        "runs": [
+          {
+            "p50_ms": 14.807983500020327,
+            "p95_ms": 27.110680650071117,
+            "total_ms": 15989.310396999714
+          },
+          {
+            "p50_ms": 14.585608000004413,
+            "p95_ms": 23.364274899978444,
+            "total_ms": 15174.166857999695
+          },
+          {
+            "p50_ms": 14.418908999914493,
+            "p95_ms": 24.928532200021888,
+            "total_ms": 15191.220994001014
+          }
+        ]
+      },
+      "peak_grasp_error_mm": 0.0028923016764168977,
+      "grasp_engagement_gap_mm": 0.0028923016764168977,
+      "center_lift_mm": 25.53635025024414,
+      "grip_lift_mm": 149.99998474121094,
+      "grip_pull_mm": 45.06157684326172,
+      "free_final_rmse_mm": 0.0,
+      "free_rollout_rmse_mm": 0.0,
+      "table_clearance": {
+        "minimum_vertex_clearance_mm": 1.2760378792882054,
+        "frames_with_vertex_below_support_top": 0
+      },
+      "settling_displacement_mm_highpass_20hz": {
+        "rms_mm": 0.003379211877282697,
+        "p95_mm": 0.008843832921264377
+      },
+      "audits": {
+        "self": {
+          "checked_poses": 991,
+          "checked_paths": 990,
+          "intersecting_poses": 0,
+          "unsafe_paths": 0
+        },
+        "robot": {
+          "checked_poses": 991,
+          "checked_paths": 990,
+          "intersecting_poses": 0,
+          "unsafe_paths": 0
+        },
+        "worktop": {
+          "checked_poses": 991,
+          "checked_paths": 990,
+          "intersecting_poses": 0,
+          "unsafe_paths": 0
+        }
+      }
+    },
+    "student": {
+      "timing": {
+        "p50_ms": 6.89323599999625,
+        "p95_ms": 12.743642250035236,
+        "total_ms": 7533.0536949966245,
+        "runs": [
+          {
+            "p50_ms": 6.89323599999625,
+            "p95_ms": 12.799274450014757,
+            "total_ms": 7533.0536949966245
+          },
+          {
+            "p50_ms": 6.6525195000508575,
+            "p95_ms": 9.409576699982825,
+            "total_ms": 7094.609980998712
+          },
+          {
+            "p50_ms": 7.014964500001497,
+            "p95_ms": 12.743642250035236,
+            "total_ms": 7742.17546499915
+          }
+        ]
+      },
+      "peak_grasp_error_mm": 0.0028923016764168977,
+      "grasp_engagement_gap_mm": 0.0028923016764168977,
+      "center_lift_mm": 27.518564224243164,
+      "grip_lift_mm": 149.99998474121094,
+      "grip_pull_mm": 45.06157684326172,
+      "free_final_rmse_mm": 20.65791893005371,
+      "free_rollout_rmse_mm": 21.861980438232422,
+      "table_clearance": {
+        "minimum_vertex_clearance_mm": 0.7611180096864789,
+        "frames_with_vertex_below_support_top": 0
+      },
+      "settling_displacement_mm_highpass_20hz": {
+        "rms_mm": 0.006910777707478329,
+        "p95_mm": 0.012117664399769697
+      },
+      "audits": {
+        "self": {
+          "checked_poses": 991,
+          "checked_paths": 990,
+          "intersecting_poses": 0,
+          "unsafe_paths": 0
+        },
+        "robot": {
+          "checked_poses": 991,
+          "checked_paths": 990,
+          "intersecting_poses": 0,
+          "unsafe_paths": 0
+        },
+        "worktop": {
+          "checked_poses": 991,
+          "checked_paths": 990,
+          "intersecting_poses": 0,
+          "unsafe_paths": 0
+        }
+      },
+      "ordinary_replay_audits": {
+        "self": {
+          "checked_poses": 991,
+          "checked_paths": 990,
+          "intersecting_poses": 0,
+          "unsafe_paths": 0
+        },
+        "robot": {
+          "checked_poses": 991,
+          "checked_paths": 990,
+          "intersecting_poses": 0,
+          "unsafe_paths": 0
+        },
+        "worktop": {
+          "checked_poses": 991,
+          "checked_paths": 990,
+          "intersecting_poses": 0,
+          "unsafe_paths": 0
+        }
+      },
+      "ordinary_to_traced_final_rmse_mm": 2.2993690967559814,
+      "internal_self": {
+        "initialization": {
+          "checked_paths": 990,
+          "unsafe_paths": 0
+        },
+        "updates": {
+          "checked_paths": 4950,
+          "unsafe_paths": 0
+        }
+      },
+      "p95_ratio_to_nedo": 0.5112070838259802
+    }
+  }
+}

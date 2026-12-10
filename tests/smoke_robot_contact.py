@@ -28,6 +28,12 @@ def test_crossing_with_clear_endpoints():
     poses = np.repeat(cloth[None], 2, axis=0)
     result = audit_robot_contact(poses, faces, edges, collider, fixed)
     assert result["penetrating_frames"] == [] and result["unsafe_frame_paths"] == [1], result
+    stationary_worktop = np.repeat((CUBE + [0, 0, -.3])[None], 2, axis=0)
+    two_parts = dict(zip(COLLIDER_FIELDS, (np.concatenate((trajectory, stationary_worktop), axis=1),
+                                         np.vstack((CUBE_FACES, CUBE_FACES + len(CUBE))),
+                                         [0, len(CUBE_FACES), 2 * len(CUBE_FACES)], ["cube", "worktop/1"])))
+    assert audit_robot_contact(poses, faces, edges, two_parts, fixed)["unsafe_frame_paths"] == [1]
+    assert audit_robot_contact(poses, faces, edges, two_parts, fixed, worktop=True)["unsafe_frame_paths"] == []
     collider["body_positions"][:] = CUBE
     result = audit_robot_contact(poses, faces, edges, collider, fixed)
     assert result["penetrating_frames"] == [0, 1] and result["fixed_vertex_interior_frames"] == [0, 1], result

@@ -22,6 +22,12 @@ OUTPUT = COMPACT / "startup-stability" / "robot-square-fold"
 
 
 def shared_controls(scene, stride):
+    pickup = scene / "neck_reference.npz"
+    if pickup.is_file():
+        reference = archive(pickup)
+        robot = archive(scene / "robot_motion.npz")
+        np.testing.assert_array_equal(robot["time_s"], reference["time_s"])
+        return reference, robot, to_cloth(robot["actual_tcp_world_m"]), reference["targets"], reference["masks"], reference["masks"]
     suspended = next((scene / filename for filename in ("skirt_reference.npz", "suspension_reference.npz")
                       if (scene / filename).is_file()), None)
     if suspended is not None:
