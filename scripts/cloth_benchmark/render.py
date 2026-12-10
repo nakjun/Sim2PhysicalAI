@@ -128,8 +128,11 @@ def render(case, directory, output):
                     row = summary[case, method]
                     unsafe = len(row["unsafe_frames"])
                     draw.text((x + 14, 383), f"{local:.2f} s simulated  ·  {row['p95_ms']:.1f} ms p95", font=small, fill=INK)
-                    draw.text((x + 14, 405), f"IPC flagged {unsafe}/{row['sampled_paths']} paths", font=small,
-                              fill="#a33e37" if unsafe else MUTED)
+                    robot = row.get("robot_unsafe_path_count")
+                    collision_text = f"IPC flagged {unsafe}/{row['sampled_paths']} paths"
+                    if robot is not None:
+                        collision_text = f"IPC paths  Cloth {unsafe}/{row['sampled_paths']}  Robot {robot}"
+                    draw.text((x + 14, 405), collision_text, font=small, fill="#a33e37" if unsafe or robot else MUTED)
                     bar_left, bar_right = x + 14, x + PANEL_WIDTH - 14
                     draw.line((bar_left, 435, bar_right, 435), fill=LINE, width=4)
                     endpoint = bar_left + round(local / time[-1] * (bar_right - bar_left))

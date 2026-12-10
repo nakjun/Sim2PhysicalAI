@@ -2,7 +2,7 @@
 set -euo pipefail
 
 usage() {
-    echo 'Usage: bash scripts/run_cloth_benchmark.sh [--shared-contact] [--scene SCENE] [--method METHOD] [--out DIR] [--plan]'
+    echo 'Usage: bash scripts/run_cloth_benchmark.sh [--shared-contact] [--robot-colliders DIR] [--refined-robot-contact] [--scene SCENE] [--method METHOD] [--out DIR] [--plan]'
     echo 'Scenes: square-21 square-41 square-61 square-81 square-101 robot-tshirt robot-skirt robot-square'
     echo 'Methods: mss xpbd vbd nedo5 nedo10 nedo20 line5 vbd-shared5 vbd-shared20'
     echo 'Repeat --scene or --method to select several. The default runs all scenes with the original five methods.'
@@ -15,21 +15,25 @@ repo=$PWD
 scenes=()
 methods=()
 out="${LINE_BENCHMARK_OUTPUT:-$repo/outputs/cloth-benchmark/$(date +%Y%m%d-%H%M%S)}"
+robot_colliders="${LINE_BENCHMARK_ROBOT_COLLIDERS:-$repo/outputs/nedo-robot-demo/colliders}"
 plan=false
 shared_runtime=false
+refined_robot_contact=false
 while (($#)); do
     case $1 in
-        --scene|--method|--out)
+        --scene|--method|--out|--robot-colliders)
             if (($# < 2)) || [[ $2 == --* ]]; then echo "Missing value for $1" >&2; exit 2; fi
             case $1 in
                 --scene) scenes+=("$2") ;;
                 --method) methods+=("$2") ;;
                 --out) out=$2 ;;
+                --robot-colliders) robot_colliders=$2 ;;
             esac
             shift 2
             ;;
         --plan) plan=true; shift ;;
         --shared-contact) shared_runtime=true; shift ;;
+        --refined-robot-contact) refined_robot_contact=true; shift ;;
         -h|--help) usage; exit 0 ;;
         *) echo "Unknown argument: $1" >&2; exit 2 ;;
     esac
@@ -64,10 +68,13 @@ newton_source=${LINE_NEWTON_SOURCE:-$repo/outputs/line-solver-comparison/newton}
 newton_site=${LINE_NEWTON_SITE:-$HOME/.cache/line-newton-benchmark}
 newton_path=${LINE_NEWTON_PYTHONPATH:-$newton_site:$newton_source}
 if [[ $out != /* ]]; then out="$repo/$out"; fi
+if [[ $robot_colliders != /* ]]; then robot_colliders="$repo/$robot_colliders"; fi
 
 if $plan; then
     printf 'Scenes: %s\nMethods: %s\nOutput: %s\nShared Warp runtime: %s\n' "${scenes[*]}" "${methods[*]}" "$out" "$shared_runtime"
     printf 'LiNE/NeDO Python: %s\nNewton Python: %s\nNewton path: %s\n' "$python" "$newton_python" "$newton_path"
+    printf 'Common Panda colliders: %s\n' "$robot_colliders"
+    printf 'Refined robot contact: %s\n' "$refined_robot_contact"
     exit 0
 fi
 
@@ -85,6 +92,8 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 export LINE_BENCHMARK_OUTPUT="$out"
+export LINE_BENCHMARK_ROBOT_COLLIDERS="$robot_colliders"
+export LINE_BENCHMARK_REFINED_ROBOT_CONTACT="$refined_robot_contact"
 export LINE_BENCHMARK_SHARED_RUNTIME="$shared_runtime"
 LINE_BENCHMARK_REPO_COMMIT=$(git rev-parse HEAD 2>/dev/null || true)
 LINE_BENCHMARK_NEWTON_COMMIT=$(git -C "$newton_source" rev-parse HEAD 2>/dev/null || true)

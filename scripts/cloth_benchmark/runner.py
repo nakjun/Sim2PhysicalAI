@@ -16,7 +16,10 @@ RUN = ROOT / "outputs/nedo-endtoend/nedo15-mixed/v0.13"
 OUT = Path(os.environ.get("LINE_BENCHMARK_OUTPUT", ROOT / "outputs/cloth-benchmark"))
 ARCHIVE = Path(os.environ.get("LINE_BENCHMARK_ARCHIVE", RUN / "trained/evaluation"))
 CHECKPOINT = Path(os.environ.get("LINE_BENCHMARK_CHECKPOINT", RUN / "selected.pt"))
+ROBOT_COLLIDERS = Path(os.environ.get("LINE_BENCHMARK_ROBOT_COLLIDERS", ROOT / "outputs/nedo-robot-demo/colliders"))
 sys.path.insert(0, str(ROOT / "scripts"))
+from robot_cloth_contact import PANDA_CONTACT_STIFFNESS, load_colliders, refine_robot_controls
+
 DEFAULT_CASES = ("square-21", "square-41", "square-61", "square-81", "square-101", "robot-tshirt", "robot-skirt")
 CASES = DEFAULT_CASES + ("robot-square",)
 DEFAULT_METHODS = ("mss", "xpbd", "vbd", "nedo10", "line5")
@@ -25,6 +28,7 @@ METHODS = DEFAULT_METHODS + ("nedo5", "nedo20") + SHARED_METHODS
 STEPS_PER_FRAME = 5
 FRAME_BUDGET_MS = 1000 / 60
 REPEATS = 3
+REFINED_ROBOT_CONTACT = os.environ.get("LINE_BENCHMARK_REFINED_ROBOT_CONTACT") == "true"
 
 
 def utc_timestamp():
@@ -63,13 +67,28 @@ def square_geometry(resolution):
 def scene(case):
     if case.startswith("square-"):
         return square_geometry(int(case.split("-")[1]))
-    with np.load(ARCHIVE / case / "rollout.npz") as data:
-        return {name: data[name] for name in ("rest", "faces", "edges", "targets", "masks", "time_s")}
+    path = ROBOT_COLLIDERS / f"{case}.npz"
+    with np.load(ARCHIVE / case / "rollout.npz") as archived:
+        data = {name: archived[name] for name in ("rest", "faces", "edges", "targets", "masks", "time_s")}
+        data.update(load_colliders(path, data["time_s"], archived["qpos"]))
+        if REFINED_ROBOT_CONTACT:
+            sites = None
+            if case == "robot-skirt":
+                from run_nedo_robot_skirt import SCENE
+
+                with np.load(SCENE / "skirt_reference.npz") as reference:
+                    np.testing.assert_array_equal(data["rest"], reference["rest"])
+                    sites = reference["top_grip"]
+            data["masks"], _, data["guide_report"] = refine_robot_controls(
+                data["targets"], data["masks"], archived["active_grasp"], data, grasp_sites=sites)
+            data["body_surface_contacts"] = True
+        return data
 
 
 def newton_config(case, data, method):
     if method == "vbd":
         return 1, 5
+    body_steps = 0
     if case.startswith("square-"):
         xpbd_steps = (int(case.split("-")[1]) - 1) // 5
     else:
@@ -77,8 +96,12 @@ def newton_config(case, data, method):
         area = .5 * np.linalg.norm(np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0]), axis=1)
         masses = np.zeros(len(data["rest"]))
         np.add.at(masses, data["faces"].ravel(), np.repeat(area * .2 / 3, 3))
-        xpbd_steps = max(4, int(np.ceil(4 * np.sqrt(3e-5 / masses[masses > 0].min()))))
-    return (2 * xpbd_steps, 1) if method == "mss" else (xpbd_steps, 5)
+        min_mass = masses[masses > 0].min()
+        xpbd_steps = max(4, int(np.ceil(4 * np.sqrt(3e-5 / min_mass))))
+        if "body_positions" in data:
+            dt = data["time_s"][1] - data["time_s"][0]
+            body_steps = int(np.ceil(dt * np.sqrt(PANDA_CONTACT_STIFFNESS / min_mass)))
+    return (max(2 * xpbd_steps, body_steps), 1) if method == "mss" else (xpbd_steps, 5)
 
 
 def run_newton(case, method, data):
@@ -127,7 +150,9 @@ def run_neural(method, data):
                   5 if line else int(method.removeprefix("nedo")))
     model = load_optimizer(CHECKPOINT) if line else None
     args = data["rest"], data["faces"], data["targets"], data["masks"]
-    sim = FiveUpdateCloth(*args, model) if line else IterativeCloth(*args)
+    body = (data["body_positions"], data["body_faces"]) if "body_positions" in data else None
+    colliders = {"body_motion": body, "body_surface_contacts": data.get("body_surface_contacts", False)}
+    sim = FiveUpdateCloth(*args, model, **colliders) if line else IterativeCloth(*args, **colliders)
     if shared:
         from shared_vbd import attach_shared_vbd
         attach_shared_vbd(sim)
@@ -183,10 +208,14 @@ def measure(case, method, data):
                        "started_at_utc": start_time, "ended_at_utc": end_time})
     info = {"case": case, "method": method, "vertices": len(data["rest"]), "triangles": len(data["faces"]),
             "substeps": substeps, "iterations_per_substep": iterations,
+            "robot_contact_shapes": len(data["body_parts"]) if "body_parts" in data else 0,
+            "robot_surface_contacts": data.get("body_surface_contacts", False),
             "status": "diverged" if failed else "completed", "reason": issue,
             "p95_ms": float(np.median([run["p95_ms"] for run in trials])),
             "rtf": float(np.median([run["rtf"] for run in trials])), "runs": trials,
             "realtime_all_runs": not failed and all(run["p95_ms"] <= FRAME_BUDGET_MS and run["rtf"] >= 1. for run in trials)}
+    if "guide_report" in data:
+        info["robot_guides"] = data["guide_report"]
     if not failed:
         np.savez(stem.with_suffix(".npz"), positions=poses, frame_ms=np.stack([run[0] for run in runs]))
     info["started_at_utc"] = started_at
@@ -212,11 +241,16 @@ def input_manifest(cases, methods, metadata):
         if not case.startswith("square-"):
             sources[f"{case}_trace"] = ARCHIVE / case / "rollout.npz"
             sources[f"{case}_fixture"] = ARCHIVE / case / "metrics.json"
+            sources[f"{case}_colliders"] = ROBOT_COLLIDERS / f"{case}.npz"
+            if REFINED_ROBOT_CONTACT and case == "robot-skirt":
+                from run_nedo_robot_skirt import SCENE
+
+                sources["robot_skirt_grasp_sites"] = SCENE / "skirt_reference.npz"
     source_paths = (
         "scripts/run_cloth_benchmark.sh", "scripts/cloth_benchmark/runner.py",
         "scripts/cloth_benchmark/newton_backend.py", "scripts/cloth_benchmark/shared_vbd.py", "scripts/cloth_benchmark/audit.py",
         "scripts/nedo_compact.py", "scripts/train_nedo_startup.py", "scripts/run_nedo_fold.py",
-        "scripts/run_nedo_hard_tests.py",
+        "scripts/run_nedo_hard_tests.py", "scripts/robot_cloth_contact.py",
     )
     code = {name: sha256((ROOT / name).read_bytes()).hexdigest() for name in source_paths}
     identities = {}
@@ -227,7 +261,7 @@ def input_manifest(cases, methods, metadata):
                 digest.update(block)
         identities[name] = {"path": str(path.resolve()), "sha256": digest.hexdigest()}
     return {"cases": cases, "methods": methods, "inputs": identities, "code_sha256": code, "physics_hz": 300, "output_hz": 60,
-            "timing_repeats": REPEATS, **metadata}
+            "timing_repeats": REPEATS, "refined_robot_contact": REFINED_ROBOT_CONTACT, **metadata}
 
 
 def main():

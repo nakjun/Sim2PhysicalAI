@@ -91,11 +91,95 @@ def as_array(tensor):
     return tensor.detach().cpu().numpy().copy()
 
 
+class MovingBodyContact:
+    """Reuse the contact planes and refit the collider meshes once per step."""
+
+    def __init__(self, query, rest, cull_radius, *, edges=None, faces=None, clearance=.002):
+        self.backend = query
+        self.cull_radius = cull_radius
+        self.clearance = clearance
+        self.vertices = len(rest)
+        self.samples = None
+        if edges is not None and faces is not None:
+            self.samples = (edges.long(), faces.long())
+            incidents = [[] for _ in range(len(rest))]
+            offset = 0
+            for group in self.samples:
+                for index, vertices in enumerate(group.cpu().tolist()):
+                    for vertex in vertices:
+                        incidents[vertex].append(index + offset)
+                offset += len(group)
+            width = max(map(len, incidents))
+            self.incidents = torch.as_tensor([row + [offset] * (width - len(row)) for row in incidents],
+                                             dtype=torch.long, device=rest.device)
+            self.parts = torch.arange(len(query.components), device=rest.device)[None, :]
+            self.body_triangles = torch.cat(query.components).to(torch.int32).contiguous()
+            offsets = np.cumsum([0, *(len(group) for group in query.components)])
+            self.face_offsets = torch.as_tensor(offsets, dtype=torch.int32, device=rest.device)
+        else:
+            offset = 0
+        self.all_planes = query.allocate_planes(len(rest) + offset, rest.device)
+        from nedo.state import ContactPlanes
+
+        self.planes = ContactPlanes(self.all_planes.collision_points[:len(rest)],
+                                    self.all_planes.collision_displacement[:len(rest)],
+                                    self.all_planes.collision_normals[:len(rest)])
+
+    def query(self, candidate, body_next, body_current):
+        positions = candidate
+        if self.samples is not None:
+            edges, faces = self.samples
+            positions = torch.cat((candidate, candidate[edges].mean(1), candidate[faces].mean(1)))
+        self.backend.query_into(positions, body_next, body_current, self.all_planes, cull_radius=self.cull_radius)
+        if self.samples is not None:
+            self.clip_edges(candidate, body_current, body_next)
+            self.apply_surface_contacts(positions)
+        return self.planes
+
+    def clip_edges(self, candidate, body_current, body_next):
+        from nedo.warp_utils import warp_stream
+        from robot_edge_contact import clip_robot_edges
+
+        device = str(candidate.device)
+        contact = self.all_planes
+        to_vectors = (candidate, body_current, body_next)
+        cloth, first, next_positions = (wp.from_torch(t, dtype=wp.vec3) for t in to_vectors)
+        with wp.ScopedStream(warp_stream(candidate.device), sync_enter=False, sync_exit=False):
+            wp.launch(clip_robot_edges, (len(self.samples[0]), len(self.backend.components)),
+                      inputs=[cloth, wp.from_torch(self.samples[0]), first, next_positions,
+                              wp.from_torch(self.body_triangles), wp.from_torch(self.face_offsets),
+                              self.backend._bounds_lo_wp, self.backend._bounds_hi_wp, self.vertices,
+                              wp.from_torch(contact.collision_points, dtype=wp.vec3),
+                              wp.from_torch(contact.collision_displacement, dtype=wp.vec3),
+                              wp.from_torch(contact.collision_normals, dtype=wp.vec3)], device=device)
+
+    def apply_surface_contacts(self, positions):
+        contact = self.all_planes
+        n = self.vertices
+        gap = ((positions[:, None] - contact.collision_points) * contact.collision_normals).sum(dim=-1)
+        sample_gaps = torch.cat((gap[n:], gap.new_full((1, gap.shape[1]), torch.inf)))
+        best_gap, best_incident = sample_gaps[self.incidents].min(dim=1)
+        sample = (n + self.incidents.gather(1, best_incident)).clamp_max(len(gap) - 1)
+        normal = contact.collision_normals[sample, self.parts]
+        use = (best_gap < gap[:n]) & (best_gap < self.clearance)
+        depth = torch.where(use, best_gap, 0.)
+        anchor = positions[:n, None] - depth[..., None] * normal
+        self.planes.collision_points.copy_(torch.where(use[..., None], anchor, self.planes.collision_points))
+        self.planes.collision_displacement.copy_(torch.where(
+            use[..., None], contact.collision_displacement[sample, self.parts], self.planes.collision_displacement))
+        self.planes.collision_normals.copy_(torch.where(use[..., None], normal, self.planes.collision_normals))
+
+
 class FoldTrace:
-    def __init__(self, model, network, config, max_scale, *, body_faces=None, prescribe_pins=False):
+    def __init__(self, model, network, config, max_scale, *, body_faces=None, prescribe_pins=False,
+                 body_surface_contacts=False):
         if body_faces is None:
             body_faces = torch.empty((0, 3), dtype=torch.long, device=model.rest.device)
         super().__init__(model, network, body_faces, config=config, prescribe_pins=prescribe_pins)
+        if self.body_query is not None:
+            self.body_query = MovingBodyContact(
+                self.body_query, model.rest, config.query_radius, clearance=model.config.body_contact_radius,
+                edges=model.edges if body_surface_contacts else None, faces=model.faces if body_surface_contacts else None)
         if model.rest.device.type == "cpu":
             # The upstream contact kernel derives its launch cap from CUDA SM count.
             self.energy.contact_launch_size = 16384
@@ -192,7 +276,8 @@ def gripper_targets(rest, grip, pinned, time, duration, final_gap):
     return targets, angle
 
 
-def make_fold_problem(args, grip_vertex=None, *, surface=None, network=None):
+def make_fold_problem(args, grip_vertex=None, *, surface=None, network=None, body_faces=None,
+                      body_surface_contacts=False):
     if args.device == "cpu" and "nedo" not in sys.modules:
         configure_cpu()
     elif args.device == "cuda" and not torch.cuda.is_available():
@@ -229,7 +314,10 @@ def make_fold_problem(args, grip_vertex=None, *, surface=None, network=None):
     physics = PhysicsConfig(cloth_contact_radius=0.003, damping_rate=4.0)
     material = Material(tri_ke=20, tri_ka=40, edge_ke=0.002, friction=0.45)
     model = ModelBuilder(model_rest, model_faces, pinned=model_pins).build(material, physics, filter_rings=1)
-    solver = FoldSolver(model, network, config, args.max_scale)
+    collider_faces = (torch.as_tensor(body_faces, dtype=torch.long, device=device)
+                      if body_faces is not None else None)
+    solver = FoldSolver(model, network, config, args.max_scale, body_faces=collider_faces,
+                        body_surface_contacts=body_surface_contacts)
     return solver, rest, faces, grip, pinned, physics
 
 

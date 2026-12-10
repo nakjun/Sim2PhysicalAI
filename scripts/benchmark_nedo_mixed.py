@@ -16,6 +16,7 @@ from check_nedo_fold import ipc
 from evaluate_nedo_endtoend import archive, rollout
 from evaluate_public_cloth import model_from
 from nedo_compact import FiveUpdateCloth, IterativeCloth, LEARNED_REFINEMENTS, load_optimizer
+from robot_cloth_contact import audit_robot_contact, load_colliders, refine_robot_controls
 from run_nedo_fold import WEIGHTS
 from run_nedo_robot_demo import CLOTH_Z, support_clearance
 from run_nedo_robot_four_layer import OUTPUT as SQUARE, audit_reference, stack_summary, write_json
@@ -30,16 +31,36 @@ ROBOTS = {"robot-square": SQUARE, "robot-tshirt": TSHIRT, "robot-skirt": SKIRT}
 CASES = HOLDOUT + PUBLIC_TEST + tuple(ROBOTS)
 
 
-def setup(name, entries):
+def body_motion(geometry):
+    if "body_positions" in geometry:
+        return geometry["body_positions"], geometry["body_faces"]
+    return None
+
+
+def setup(name, entries, robot_colliders=None, refined_robot_contact=False):
     if name not in ROBOTS:
         sim, geometry = make_case(name, entries)
         return sim, geometry, {}
     scene = ROBOTS[name]
     ref, robot, _, targets, masks, active = shared_controls(scene, 4)
-    sim = IterativeCloth(ref["rest"], ref["faces"], targets, masks)
     geometry = {"time_s": ref["time_s"], "active_grasp": active, "qpos": robot["qpos"], "grip_ids": ref["grip_ids"]}
+    guide_report = {}
+    if robot_colliders is not None:
+        path = robot_colliders / f"{name}.npz"
+        geometry.update(load_colliders(path, geometry["time_s"], geometry["qpos"]))
+        if refined_robot_contact:
+            sites = ref["top_grip"] if name == "robot-skirt" else None
+            masks, geometry["active_grasp"], guide_report = refine_robot_controls(
+                targets, masks, active, geometry, grasp_sites=sites)
+    sim = IterativeCloth(ref["rest"], ref["faces"], targets, masks, body_motion=body_motion(geometry),
+                         body_surface_contacts=refined_robot_contact)
     fixture = json.loads((scene / "robot_metrics.json").read_text(encoding="utf-8"))
     scenery = {"fixture": fixture}
+    if robot_colliders is not None:
+        scenery["robot_contact"] = {"colliders_sha256": sha256(path.read_bytes()).hexdigest(),
+                                    "shapes": len(geometry["body_parts"]),
+                                    "vertices": geometry["body_positions"].shape[1],
+                                    "surface_samples": refined_robot_contact} | guide_report
     if name == "robot-skirt":
         scenery["lift"] = json.loads((scene / "source_metrics.json").read_text(encoding="utf-8"))
     else:
@@ -50,8 +71,9 @@ def setup(name, entries):
     return sim, geometry, scenery
 
 
-def timing_case(name, output, entries, models, repeats, *, five=False):
-    sim, geometry, scenery = setup(name, entries)
+def timing_case(name, output, entries, models, repeats, *, five=False, robot_colliders=None,
+                refined_robot_contact=False):
+    sim, geometry, scenery = setup(name, entries, robot_colliders, refined_robot_contact)
     time = geometry["time_s"]
     warmup = min(90, len(time) - 1)
     data = {"rest": sim.rest, "edges": sim.edges, "faces": sim.faces, "time_s": time,
@@ -60,7 +82,8 @@ def timing_case(name, output, entries, models, repeats, *, five=False):
     solvers = {"teacher10": (sim, None, 10)}
     if five:
         for key, model in models.items():
-            student = FiveUpdateCloth(sim.rest, sim.faces, sim.targets, sim.masks, model)
+            student = FiveUpdateCloth(sim.rest, sim.faces, sim.targets, sim.masks, model,
+                                      body_motion=body_motion(geometry), body_surface_contacts=refined_robot_contact)
             solvers[key] = (student, model, LEARNED_REFINEMENTS)
 
     def run(key, stop=None, *, capture=False):
@@ -121,7 +144,8 @@ def grade_case(name, output, student=None):
     rest, faces, edges, time, masks = (data[key] for key in ("rest", "faces", "edges", "time_s", "masks"))
     iteration_audit = None
     if student is not None:
-        sim = FiveUpdateCloth(rest, faces, data["targets"], masks, student)
+        sim = FiveUpdateCloth(rest, faces, data["targets"], masks, student, body_motion=body_motion(data),
+                              body_surface_contacts=report.get("robot_contact", {}).get("surface_samples", False))
         _, (positions, trace) = sim.run(trace=True, capture_update=True)
         per_frame = np.asarray([(frame, phase) for frame, phase, *_ in trace])
         expected = np.tile(np.arange(-1, LEARNED_REFINEMENTS), len(time) - 1)
@@ -158,6 +182,12 @@ def grade_case(name, output, student=None):
         row["free_final_rmse_mm"] = float(1000 * np.sqrt(err[-1, free[-1]].mean()))
         row["peak_grasp_error_mm"] = float(1000 * np.linalg.norm((track - data["targets"])[active], axis=-1).max(initial=0))
         row["ccd"] = audit_reference(track, rest, faces, edges)
+        if "body_positions" in data:
+            row["robot_contact_ccd"] = audit_robot_contact(track, faces, edges, data, masks)
+            row["meets_robot_collision_goal"] = not (row["robot_contact_ccd"]["penetrating_frames"]
+                                                     or row["robot_contact_ccd"]["unsafe_frame_paths"])
+            print(f"{name} {key}: {len(row['robot_contact_ccd']['penetrating_frames'])} robot penetration poses",
+                  flush=True)
         if "guide_reference" in data:
             row["final_stack"] = layer_check(rest, faces, data["guide_reference"][-1], track[-1], True)
         elif name == "robot-square":
@@ -196,9 +226,16 @@ def main():
     parser.add_argument("--cases", nargs="+", choices=CASES, default=CASES)
     parser.add_argument("--repeats", type=int, default=3)
     parser.add_argument("--five", action="store_true", help="Use five-update checkpoints without DAT")
+    parser.add_argument("--robot-colliders", type=Path, help="Directory of exported Panda collider motion for timing")
+    parser.add_argument("--refined-robot-contact", action="store_true",
+                        help="Sample cloth edges and faces and remove colliding virtual guide intervals")
     args = parser.parse_args()
     if args.repeats < 1:
         parser.error("--repeats must be positive")
+    if args.robot_colliders is not None and (not args.five or args.phase != "timing"):
+        parser.error("--robot-colliders requires five-update timing; audit uses the captured colliders")
+    if args.refined_robot_contact and args.robot_colliders is None:
+        parser.error("--refined-robot-contact requires --robot-colliders")
     torch.set_num_threads(1)
     torch.set_float32_matmul_precision("high")
     if args.phase == "audit":
@@ -228,7 +265,8 @@ def main():
                                            "repeats": args.repeats, "methods": methods, "cuda_graph": True,
                                            "dataset_sha256": sha256(args.dataset.read_bytes()).hexdigest()})
     for name in args.cases:
-        timing_case(name, args.output, entries, models, args.repeats, five=args.five)
+        timing_case(name, args.output, entries, models, args.repeats, five=args.five,
+                    robot_colliders=args.robot_colliders, refined_robot_contact=args.refined_robot_contact)
 
 
 if __name__ == "__main__":

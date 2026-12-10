@@ -11,6 +11,7 @@ from benchmark_nedo_robot_compact import robot_jitter
 from build_public_double_folds import layer_check
 from run_nedo_robot_demo import support_clearance
 from run_nedo_robot_four_layer import probe_columns, stack_summary
+from robot_cloth_contact import audit_robot_contact
 
 
 def audit_sample_steps(mesh, poses, sample):
@@ -70,7 +71,8 @@ def write_output(entries):
               "rtf", "realtime_all_runs", "sampled_poses", "crossing_pose_count", "sampled_paths", "unsafe_path_count",
               "fold_crossing_ratio", "stack_matching_columns", "stack_checked_columns", "pin_peak_mm",
               "final_free_nedo_rmse_mm", "shape_reference_method", "frames_with_vertex_below_support_top", "settling_jitter_rms_mm",
-              "tail_rms_mm_s", "hem_lift_mm")
+              "tail_rms_mm_s", "hem_lift_mm", "robot_contact_shapes", "robot_penetrating_pose_count",
+              "robot_unsafe_path_count", "robot_max_vertex_penetration_mm")
     with (OUT / "summary.csv").open("w", newline="", encoding="utf-8-sig") as stream:
         writer = csv.DictWriter(stream, fieldnames=fields, extrasaction="ignore")
         writer.writeheader()
@@ -105,6 +107,12 @@ def main():
                     poses = data_file["positions"]
                 report.update(audit_ccd(data, poses))
                 report.update(quality(case, data, poses, reference, fixture))
+                if "body_positions" in data:
+                    robot = audit_robot_contact(poses, data["faces"], data["edges"], data, data["masks"])
+                    report.update(robot_contact_ccd=robot, robot_penetrating_pose_count=len(robot["penetrating_frames"]),
+                                  robot_unsafe_path_count=len(robot["unsafe_frame_paths"]),
+                                  meets_robot_collision_goal=not (robot["penetrating_frames"] or robot["unsafe_frame_paths"]),
+                                  robot_max_vertex_penetration_mm=robot["max_vertex_penetration_mm"])
                 report["shape_reference_method"] = reference_method
             entries.append(report)
             write_output(entries)

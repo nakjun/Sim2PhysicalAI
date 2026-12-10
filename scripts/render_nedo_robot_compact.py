@@ -45,7 +45,7 @@ def write_gif(video, output):
     temporary.replace(output)
 
 
-def render(scene, data_dir, output, *, mixed=False):
+def render(scene, data_dir, output, *, mixed=False, simulation_only=False, labels_override=None):
     fps = 15 if mixed and output.suffix.lower() == ".gif" else FPS
     candidate = "student" if mixed else "compact5"
     metrics = read_json(data_dir / "metrics.json")
@@ -55,6 +55,8 @@ def render(scene, data_dir, output, *, mixed=False):
         passes = report[candidate]["passes"]
         count = "1 pass" if passes == 1 else f"{passes} updates"
         labels = {"teacher10": "GT / NeDO 10 + DAT", candidate: f"Pred / Ours {count}"}
+    if labels_override is not None:
+        labels = labels_override
     source = "rollout.npz" if mixed else "robot_compact.npz"
     with np.load(data_dir / source) as data:
         time, qpos, rest, faces = (data[key] for key in ("time_s", "qpos", "rest", "faces"))
@@ -66,6 +68,11 @@ def render(scene, data_dir, output, *, mixed=False):
     audits = {label: {key: np.asarray(report[label]["ccd"][key], dtype=int)
                       for key in ("pose_intersections_frames", "unsafe_committed_frame_segments")}
               for label in labels}
+    robot_audits = {
+        label: tuple(np.asarray(report[label]["robot_contact_ccd"][key], dtype=int)
+                     for key in ("penetrating_frames", "unsafe_frame_paths"))
+        for label in labels if "robot_contact_ccd" in report[label]
+    }
     robot_cfg = read_json(scene / "robot_metrics.json") | {"visible_edge_clamp": False}
     mj = load_mujoco()
     robot = RobotGeometry(mj, mj.MjModel.from_xml_path(str(scene / "workcell.xml")))
@@ -96,13 +103,17 @@ def render(scene, data_dir, output, *, mixed=False):
     ticks = round(time[-1] * fps) + 1
     same_time = [("simulation", float(time[k]), {label: int(k) for label in labels})
                  for k in np.linspace(0, len(time) - 1, ticks, dtype=int)]
-    clocks = np.linspace(0, final_clock, ticks)
-    finish = int(np.abs(clocks - wall[candidate][-1]).argmin())
-    clocks[finish] = wall[candidate][-1]
-    same_compute = [("solver", float(tick), {label: int(np.searchsorted(seconds, tick, side="right") - 1)
-                                             for label, seconds in wall.items()}) for tick in clocks]
-    sequence = same_time + [same_time[-1]] * (fps // 2) + same_compute + [same_compute[-1]] * fps
-    poster_frame = 0 if garment else len(same_time) + fps // 2 + finish
+    if simulation_only:
+        sequence = same_time + [same_time[-1]] * fps
+        poster_frame = len(same_time) - 1
+    else:
+        clocks = np.linspace(0, final_clock, ticks)
+        finish = int(np.abs(clocks - wall[candidate][-1]).argmin())
+        clocks[finish] = wall[candidate][-1]
+        same_compute = [("solver", float(tick), {label: int(np.searchsorted(seconds, tick, side="right") - 1)
+                                                 for label, seconds in wall.items()}) for tick in clocks]
+        sequence = same_time + [same_time[-1]] * (fps // 2) + same_compute + [same_compute[-1]] * fps
+        poster_frame = 0 if garment else len(same_time) + fps // 2 + finish
     output.parent.mkdir(parents=True, exist_ok=True)
     temporary = output.with_suffix(".tmp.mp4")
     codec = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "rawvideo", "-pixel_format", "rgb24",
@@ -139,10 +150,11 @@ def render(scene, data_dir, output, *, mixed=False):
                         draw.text((x, 118), labels[label], font=heading, fill=INK)
                         draw.text((x + 650, 121), f"{time[frame]:.2f} s simulated", font=body, fill=INK, anchor="ra")
                         draw.text((x, 625), action_at(time[frame], garment, lift), font=body, fill=INK)
-                        p95 = report[label]["timing"]["p95_ms"]
-                        params = f"     {report[label]['parameters']:,} params" if mixed else ""
-                        draw.text((x, 657), f"Solver elapsed  {elapsed:.2f} s     Step p95  {p95:.2f} ms{params}",
-                                  font=body, fill=INK)
+                        if not simulation_only:
+                            p95 = report[label]["timing"]["p95_ms"]
+                            params = f"     {report[label]['parameters']:,} params" if mixed else ""
+                            draw.text((x, 657), f"Solver elapsed  {elapsed:.2f} s     Step p95  {p95:.2f} ms{params}",
+                                      font=body, fill=INK)
                         count_pose, count_path = (np.searchsorted(hits, frame, side="right") for hits in audits[label].values())
                         if lift is not None:
                             late = metrics["jitter"]["methods"][label]["by_cutoff_hz"]["20"]["settling"]["rms_mm"]
@@ -154,8 +166,14 @@ def render(scene, data_dir, output, *, mixed=False):
                         else:
                             target, good, probes = layers(label, frame)
                             layer_text = f"{target} layers  {good}/{probes}     "
-                        draw.text((x, 691), f"{layer_text}IPC crossings  {count_pose} poses / {count_path} paths",
+                        draw.text((x, 683 if robot_audits else 691),
+                                  f"{layer_text}Cloth IPC  {count_pose} poses / {count_path} paths",
                                   font=small, fill="#a33e37" if count_pose or count_path else MUTED)
+                        if label in robot_audits:
+                            robot_poses, robot_paths = (np.searchsorted(hits, frame, side="right")
+                                                       for hits in robot_audits[label])
+                            draw.text((x, 704), f"Robot–cloth IPC  {robot_poses} poses / {robot_paths} paths",
+                                      font=small, fill="#a33e37" if robot_poses or robot_paths else MUTED)
                         draw.rounded_rectangle((x, 724, x + 650, 734), 5, fill="#cfdce0")
                         progress = round(650 * time[frame] / time[-1])
                         if progress > 0:
@@ -163,6 +181,8 @@ def render(scene, data_dir, output, *, mixed=False):
                                                    fill=BAR_COLORS["teacher10" if label == "teacher10" else "compact5"])
                     footnote = ("Same MuJoCo hand motion  /  Only two waistband grasp patches are constrained" if lift is not None
                                 else "Same MuJoCo hand motion and virtual guides  /  Solver time measured separately")
+                    if robot_audits:
+                        footnote = "Same MuJoCo motion  /  Moving Panda collision shapes supplied to both solvers"
                     draw.text((35, 765), footnote, font=small, fill=MUTED)
                     last = frame_key
                 if frame_index == poster_frame:

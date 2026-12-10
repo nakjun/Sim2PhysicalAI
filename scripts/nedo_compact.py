@@ -86,15 +86,23 @@ class CapturedUpdate:
 
 class IterativeCloth:
     def __init__(self, rest, faces, targets, masks, *, initial_network=None, commit_frames=None, active_grasps=None,
-                 settle_frames=None, enable_dat=True):
+                 settle_frames=None, enable_dat=True, body_motion=None, body_surface_contacts=False):
         from nedo.state import Control
 
         rest = torch.as_tensor(rest, dtype=torch.float32)
         faces = torch.as_tensor(faces, dtype=torch.long)
         masks = np.broadcast_to(masks, targets.shape[:2])
         initial_mask = torch.as_tensor(masks[0].copy(), dtype=torch.bool)
+        body_positions, body_faces = (None, None) if body_motion is None else body_motion
+        if body_motion is not None and (body_positions.ndim != 3 or body_positions.shape[0] != len(targets)
+                                        or body_positions.shape[-1] != 3 or body_positions.shape[1] == 0
+                                        or body_faces.ndim != 2 or body_faces.shape[1] != 3 or not body_faces.size
+                                        or body_faces.min() < 0 or body_faces.max() >= body_positions.shape[1]
+                                        or not np.isfinite(body_positions).all()):
+            raise ValueError("Collider vertices and faces must match the cloth control timeline")
         settings = SimpleNamespace(device="cuda", iterations=10, max_scale=0.0015, dat=enable_dat)
-        self.solver, *_ = make_fold_problem(settings, surface=(rest, faces, initial_mask), network=initial_network)
+        self.solver, *_ = make_fold_problem(settings, surface=(rest, faces, initial_mask), network=initial_network,
+                                            body_faces=body_faces, body_surface_contacts=body_surface_contacts)
         self.initial_network = self.solver.network
         self.native_update = self.solver.network_update
         self.native_detect = self.solver.detect
@@ -112,7 +120,8 @@ class IterativeCloth:
         if self.settle_frames.shape != self.commit_frames.shape:
             raise ValueError("Settle frame mask must match the trajectory")
         gpu_targets = torch.as_tensor(targets, dtype=torch.float32, device="cuda")
-        empty = self.solver.model.rest.new_empty((0, 3))
+        gpu_body = (gpu_targets.new_empty((len(targets), 0, 3)) if body_positions is None
+                    else torch.as_tensor(body_positions, dtype=torch.float32, device="cuda"))
         self.controls = []
         self.grasps = {}
         self.frame_contacts = None
@@ -124,7 +133,8 @@ class IterativeCloth:
                 fixed = torch.as_tensor(mask.copy(), dtype=torch.bool, device="cuda")
                 fixed_by_mask[key] = fixed, fixed.nonzero().flatten()
             fixed, indices = fixed_by_mask[key]
-            self.controls.append((fixed, indices, Control(empty, empty, gpu_targets[frame, indices])))
+            self.controls.append((fixed, indices, Control(gpu_body[frame - 1], gpu_body[frame],
+                                                          gpu_targets[frame, indices])))
         if active_grasps is not None:
             grasps = np.asarray(active_grasps, dtype=bool)
             if grasps.shape != masks.shape or np.any(grasps & ~masks):
@@ -350,10 +360,11 @@ class IterativeCloth:
 class FiveUpdateCloth(IterativeCloth):
     """Use five shared learned updates on each committed state."""
 
-    def __init__(self, rest, faces, targets, masks, network):
+    def __init__(self, rest, faces, targets, masks, network, *, body_motion=None, body_surface_contacts=False):
         if getattr(network, "physical_iterations", None) != LEARNED_REFINEMENTS:
             raise ValueError("The student must have a five-update checkpoint")
-        super().__init__(rest, faces, targets, masks, initial_network=network, enable_dat=False)
+        super().__init__(rest, faces, targets, masks, initial_network=network, enable_dat=False,
+                         body_motion=body_motion, body_surface_contacts=body_surface_contacts)
         self.solver.start_from_committed = True
         self.solver.inertial_blend = network.inertial_blend
 
