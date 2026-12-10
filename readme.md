@@ -6,7 +6,19 @@ LiNE는 로봇이 천을 집고, 들어 올리고, 접을 때 천의 변형과 �
 
 [학습 설정](docs/line-training.md) · [통합 계측 데이터](docs/benchmarks/line-v0.14c-current.json) · [상세 릴리즈 노트](docs/releases.md) · [NeDO 원본](https://github.com/zhojyu/nedo)
 
+## 무관통 데모
+
+### 티셔츠 목둘레 들기·당기기
+
 ![Panda 한 팔로 작업대의 티셔츠 목둘레를 15 cm 들어 올리고 4.5 cm 당기는 NeDO와 LiNE 비교](docs/assets/v0.14c-tshirt-neck-lift.gif)
+
+### 한 점 매달기
+
+![Panda 한 팔이 천의 한 점을 잡아 들어 올리는 NeDO와 LiNE 비교](docs/assets/v0.14c-stability-robot-dangle.gif)
+
+### 깃발 비대칭 접기
+
+![깃발을 비대칭으로 두 번 접는 NeDO와 LiNE 비교](docs/assets/v0.14c-suite-diffcloth-flag-offset.gif)
 
 ## 정량 평가 · LiNE v0.14C
 
@@ -52,17 +64,6 @@ LiNE는 로봇이 천을 집고, 들어 올리고, 접을 때 천의 변형과 �
 - 자유 정점 RMSE는 같은 시각 NeDO 대비이며, 정착 RMS는 20 Hz 고역통과 변위다. 양팔 사각 천의 최종 네 겹은 LiNE **39–42/49**, NeDO **47–49/49** 지점에서 확인했다. 이 장면의 최대 그립 오차는 **NeDO 2.354 mm → LiNE 0.004 mm**, LiNE의 상판 기준면 아래 정점이 생긴 자세는 첫 재생에서 **119개**였다. [사각 접기 반복 평가](docs/line-v0.14c-stability.md#보류-장면-nedo-비교)
 - 한 점 매달기는 표준 세 재생에서 LiNE의 최종 위치·방향 최대 편차가 **7.28 mm·2.83°**였고, 별도 프로세스의 재생 하나에서 **103.27 mm·110.18°** 차이가 났다. 깃발 교차축 접기는 일반 재생에서 자기교차 0건, 내부 기록 재생에서 위험 경로 141개였다. [전체 재평가와 실패 분석](docs/line-v0.14c-full-suite.md)
 - 스커트 밑단 상승은 **NeDO 188.0 mm / LiNE 184.1 mm**였다. 티셔츠 목둘레는 양쪽 솔버에서 **150.0 mm 상승 / 45.1 mm 당김**을 재현했고, 그립 최대 오차는 각각 **0.003 mm**였다. [티셔츠 동작과 작업대 검사](docs/line-v0.14c-tshirt-neck-lift.md)
-
-<details>
-<summary>사각 천 접기, 스커트 들기, 한 점 매달기 GIF</summary>
-
-![두 팔로 사각 천을 접는 NeDO와 LiNE 비교](docs/assets/v0.14c-stability-robot-square.gif)
-
-![양손으로 스커트를 들어 올리고 멈추는 NeDO와 LiNE 비교](docs/assets/v0.14c-suite-robot-skirt.gif)
-
-![한 팔로 천 한 점을 들어 올리는 NeDO와 LiNE의 반복 재생](docs/assets/v0.14c-stability-robot-dangle.gif)
-
-</details>
 
 ## 코드 구성
 
