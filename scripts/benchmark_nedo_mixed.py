@@ -88,7 +88,8 @@ def timing_case(name, output, entries, models, repeats, *, five=False, robot_col
     if five:
         for key, model in models.items():
             student = FiveUpdateCloth(sim.rest, sim.faces, sim.targets, sim.masks, model,
-                                      body_motion=body_motion(geometry), body_surface_contacts=refined_robot_contact)
+                                      body_motion=body_motion(geometry), body_surface_contacts=refined_robot_contact,
+                                      body_parts=geometry.get("body_parts"))
             solvers[key] = (student, model, LEARNED_REFINEMENTS)
 
     def run(key, stop=None, *, capture=False):
@@ -150,7 +151,8 @@ def grade_case(name, output, student=None):
     iteration_audit = None
     if student is not None:
         sim = FiveUpdateCloth(rest, faces, data["targets"], masks, student, body_motion=body_motion(data),
-                              body_surface_contacts=report.get("robot_contact", {}).get("surface_samples", False))
+                              body_surface_contacts=report.get("robot_contact", {}).get("surface_samples", False),
+                              body_parts=data.get("body_parts"))
         _, (positions, trace) = sim.run(trace=True, capture_update=True)
         per_frame = np.asarray([(frame, phase) for frame, phase, *_ in trace])
         expected = np.tile(np.arange(-1, LEARNED_REFINEMENTS), len(time) - 1)

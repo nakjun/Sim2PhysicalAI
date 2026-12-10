@@ -46,22 +46,24 @@ function officialProgress(data) {
   const progress = make("progress");
   progress.max = data.total;
   progress.value = step;
-  progress.setAttribute("aria-label", "v0.14B 학습 진행률");
+  progress.setAttribute("aria-label", "무증류 학습 진행률");
   const top = make("div", undefined, "stage-top");
-  top.append(make("strong", "무증류 물리 학습"),
+  top.append(make("strong", data.variant ? `무증류 학습 · ${data.variant}` : "무증류 물리 학습"),
     make("span", `${n.format(step)} / ${n.format(data.total)} 스텝 · ${(100 * step / data.total).toFixed(2)}%`));
   const checkpoint = data.checkpoint == null ? "저장된 체크포인트 없음" : `복구 지점 ${n.format(data.checkpoint)}스텝`;
   const backup = data.backup == null ? "" : ` · 이전 저장본 ${n.format(data.backup)}스텝`;
   const batch = data.latest?.accepted == null ? "" : ` · 최근 유효 학습 샘플 ${data.latest.accepted}/${data.batch_size}`;
   const scale = data.latest?.contact_scale == null ? "" : ` · 접촉 강성 배율 ${fmt(data.latest.contact_scale, 3)}`;
-  const loss = data.latest?.loss == null ? "—" : compactNumber.format(data.latest.loss);
+  const displayedLoss = data.variant ? data.latest?.cumulative_loss : data.latest?.loss;
+  const loss = displayedLoss == null ? "—" : compactNumber.format(displayedLoss);
   const node = make("div", undefined, "stage official-stage");
-  node.append(top, progress, make("small", `최근 손실 ${loss} · ${checkpoint}${backup}${batch}${scale}`));
+  node.append(top, progress, make("small", `${data.variant ? "누적 손실" : "최근 손실"} ${loss} · ${checkpoint}${backup}${batch}${scale}`));
   return node;
 }
 
-function plotLoss(history) {
-  const points = history.filter(point => point.loss !== null);
+function plotLoss(history, cumulative = false) {
+  const points = history.map(point => ({step: point.step, loss: cumulative ? point.cumulative_loss : point.loss}))
+    .filter(point => Number.isFinite(point.loss));
   const chart = byId("chart");
   if (!points.length) return chart.replaceChildren(make("p", "첫 손실 기록 대기 중"));
   const ns = "http://www.w3.org/2000/svg";
@@ -77,7 +79,7 @@ function plotLoss(history) {
   const y = value => 82 - (value - lo) * 66 / (hi - lo || 1);
   svg.setAttribute("viewBox", `0 0 ${w} 110`);
   svg.setAttribute("role", "img");
-  svg.setAttribute("aria-label", `학습 손실 추이, ${n.format(first)}~${n.format(last)}스텝`);
+  svg.setAttribute("aria-label", `${cumulative ? "누적" : "최근"} 학습 손실 추이, ${n.format(first)}~${n.format(last)}스텝`);
   const draw = (tag, attrs, content) => {
     const element = document.createElementNS(ns, tag);
     Object.entries(attrs).forEach(([key, value]) => element.setAttribute(key, value));
@@ -133,11 +135,13 @@ function plot(stages) {
 
 function showRun(data) {
   const official = data.official;
+  const robot = data.robot;
+  const stream = robot || official;
   byId("version").textContent = data.version;
   byId("phase").textContent = data.phase;
-  byId("live-dot").classList.toggle("on", !official || official.fresh);
-  const time = official ? official.updated : data.time;
-  byId("live-time").textContent = time ? `${official ? "최근 기록 " : ""}${clock.format(new Date(time))} KST` : "학습 기록 대기";
+  byId("live-dot").classList.toggle("on", !stream || stream.fresh);
+  const time = stream ? stream.updated : data.time;
+  byId("live-time").textContent = time ? `${stream ? "최근 기록 " : ""}${clock.format(new Date(time))} KST` : "학습 기록 대기";
   byId("errors").hidden = data.errors.length === 0;
   byId("errors").textContent = data.errors.join(" · ");
   byId("report").hidden = !data.report;
@@ -155,29 +159,42 @@ function showRun(data) {
   }
   byId("budget-label").textContent = official ? "학습 반복 / 물리 스텝" : "신경망 호출 / 물리 스텝";
   byId("budget-value").textContent = official ? "10 · 20 · 30" : "5";
-  byId("budget-detail").textContent = official ? "무증류 · 추론 5회 · DAT 0회" : "NeDO 10회 · Student DAT 0회";
+  byId("budget-detail").textContent = stream ? "무증류 · 추론 5회 · DAT 0회" : "NeDO 10회 · Student DAT 0회";
   byId("data-label").textContent = official ? "학습 의복" : "학습 데이터";
-  byId("data-value").textContent = official ? "15" : "58";
-  byId("data-detail").textContent = official ? "VTO 인체 모션 55개" : "41,188프레임 · 검증 7장면";
+  byId("data-value").textContent = robot ? n.format(robot.prepared) : official ? "15" : "58";
+  byId("data-detail").textContent = robot ? `학습 ${robot.train} · 검증 ${robot.validation}` : official ? "VTO 인체 모션 55개" : "41,188프레임 · 검증 7장면";
+  const parameters = robot?.parameters ?? 29142;
+  byId("parameter-value").textContent = n.format(parameters);
+  byId("parameter-detail").textContent = `NeDO 113,574개 대비 ${(100 * (1 - parameters / 113574)).toFixed(1)}% 감소`;
   byId("results").hidden = Boolean(official);
-  byId("progress-title").textContent = official ? "학습 진행" : "학습과 검증";
-  byId("chart-title").textContent = official ? "최근 학습 손실" : "검증 위험 경로";
-  byId("chart-context").textContent = official ? "최근 80개 기록 · 부호 로그 눈금" : "낮을수록 좋음 · IPC 0 mm";
+  byId("progress-title").textContent = stream ? "학습 진행" : "학습과 검증";
+  byId("chart-title").textContent = robot ? "누적 학습 손실" : official ? "최근 학습 손실" : "검증 위험 경로";
+  byId("chart-context").textContent = robot ? "조건 시작부터 합산 · 최근 80개 기록" : official ? "최근 80개 기록 · 부호 로그 눈금" : "낮을수록 좋음 · IPC 0 mm";
   byId("log").replaceChildren(...data.log.map(line => make("li", line)));
   if (official) {
     byId("stages").replaceChildren(officialProgress(official));
     plotLoss(official.points);
     return;
   }
-  byId("stages").replaceChildren(...data.training.map(progress));
-  plot(data.training);
-  const {timed, audited, rendered, total} = data.counts;
-  byId("counts").textContent = `속도 ${timed}/${total} · IPC ${audited}/${total} · GIF ${rendered}/${total}`;
+  if (robot) {
+    byId("stages").replaceChildren(officialProgress(robot));
+    plotLoss(robot.points, true);
+    const audited = data.scenes.filter(scene => scene.student != null);
+    const basis = audited.length && audited.every(scene => scene.full) ? "본학습" : "파일럿";
+    byId("counts").textContent = `${basis} 반복 평가 ${audited.length}/${data.scenes.length}`;
+  } else {
+    byId("stages").replaceChildren(...data.training.map(progress));
+    plot(data.training);
+    const {timed, audited, rendered, total} = data.counts;
+    byId("counts").textContent = `속도 ${timed}/${total} · IPC ${audited}/${total} · GIF ${rendered}/${total}`;
+  }
+  byId("collision-heading").textContent = robot ? "위험 경로 천 / 로봇" : "교차 포즈 / 경로";
+  byId("motion-heading").textContent = robot ? "반복 위치 / 방향 편차" : "정착 RMS";
   byId("scenes").replaceChildren(...data.scenes.map(scene => {
     const tr = make("tr");
     const vals = [scene.name, fmt(scene.teacher, 2, " ms"), fmt(scene.student, 2, " ms"),
-      scene.paths == null ? "—" : `${n.format(scene.poses)} / ${n.format(scene.paths)}`,
-      fmt(scene.jitter, 3, " mm")];
+      scene.paths == null ? "—" : robot ? `${n.format(scene.paths)} / ${n.format(scene.robot_paths)}` : `${n.format(scene.poses)} / ${n.format(scene.paths)}`,
+      robot && scene.jitter != null ? `${fmt(scene.jitter, 2, " mm")} / ${fmt(scene.direction, 2, "°")}` : fmt(scene.jitter, 3, " mm")];
     for (const [idx, value] of vals.entries()) {
       const cell = make("td", value);
       if (idx === 3 && scene.clean != null) cell.className = scene.clean ? "ok" : "bad";

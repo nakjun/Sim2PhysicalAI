@@ -100,6 +100,7 @@ class MovingBodyContact:
         self.clearance = clearance
         self.vertices = len(rest)
         self.samples = None
+        self.feature_groups = None
         if edges is not None and faces is not None:
             self.samples = (edges.long(), faces.long())
             incidents = [[] for _ in range(len(rest))]
@@ -159,6 +160,12 @@ class MovingBodyContact:
         n = self.vertices
         gap = ((positions[:, None] - contact.collision_points) * contact.collision_normals).sum(dim=-1)
         sample_gaps = torch.cat((gap[n:], gap.new_full((1, gap.shape[1]), torch.inf)))
+        if self.feature_groups is not None:
+            by_incident = sample_gaps.amin(1)[self.incidents]
+            edge_count = len(self.samples[0])
+            edge = by_incident.masked_fill(self.incidents >= edge_count, torch.inf).amin(1)
+            face = by_incident.masked_fill(self.incidents < edge_count, torch.inf).amin(1)
+            self.feature_gaps = torch.stack((edge, face), dim=1)
         best_gap, best_incident = sample_gaps[self.incidents].min(dim=1)
         sample = (n + self.incidents.gather(1, best_incident)).clamp_max(len(gap) - 1)
         normal = contact.collision_normals[sample, self.parts]
@@ -239,6 +246,14 @@ class FoldTrace:
         self.raw_trial = None
         return result
 
+    def network_inputs(self, state, candidate, **kwargs):
+        inputs = super().network_inputs(state, candidate, **kwargs)
+        if hasattr(self.network, "contact_encoder"):
+            from line_robot_optimizer import robot_contact_features
+
+            inputs["robot_features"] = robot_contact_features(self, state, candidate)
+        return inputs
+
     def _truncate(self, state, proposed):
         current = state.positions if state.candidate is None else state.candidate
         snapshot = state.collision_snapshot
@@ -284,7 +299,7 @@ def gripper_targets(rest, grip, pinned, time, duration, final_gap):
 
 
 def make_fold_problem(args, grip_vertex=None, *, surface=None, network=None, body_faces=None,
-                      body_surface_contacts=False):
+                      body_surface_contacts=False, material_overrides=None):
     if args.device == "cpu" and "nedo" not in sys.modules:
         configure_cpu()
     elif args.device == "cuda" and not torch.cuda.is_available():
@@ -319,7 +334,8 @@ def make_fold_problem(args, grip_vertex=None, *, surface=None, network=None, bod
     config = SolverConfig(iterations=args.iterations, dat=getattr(args, "dat", True), cuda_graph=False, filter_rings=1,
                           initialization="inertial", query_radius=0.025, reuse_contacts=False)
     physics = PhysicsConfig(cloth_contact_radius=0.003, damping_rate=4.0)
-    material = Material(tri_ke=20, tri_ka=40, edge_ke=0.002, friction=0.45)
+    material = Material(**({"tri_ke": 20., "tri_ka": 40., "edge_ke": .002, "friction": .45} |
+                           (material_overrides or {})))
     model = ModelBuilder(model_rest, model_faces, pinned=model_pins).build(material, physics, filter_rings=1)
     collider_faces = (torch.as_tensor(body_faces, dtype=torch.long, device=device)
                       if body_faces is not None else None)

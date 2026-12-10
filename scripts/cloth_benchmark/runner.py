@@ -163,7 +163,8 @@ def run_neural(method, data):
     args = data["rest"], data["faces"], data["targets"], data["masks"]
     body = (data["body_positions"], data["body_faces"]) if "body_positions" in data else None
     colliders = {"body_motion": body, "body_surface_contacts": data.get("body_surface_contacts", False)}
-    sim = FiveUpdateCloth(*args, model, **colliders) if line else IterativeCloth(*args, **colliders)
+    sim = (FiveUpdateCloth(*args, model, body_parts=data.get("body_parts"), **colliders) if line else
+           IterativeCloth(*args, **colliders))
     if shared:
         from shared_vbd import attach_shared_vbd
         attach_shared_vbd(sim)

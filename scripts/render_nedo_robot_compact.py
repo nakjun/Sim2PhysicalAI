@@ -52,7 +52,7 @@ def write_gif(video, output):
     temporary.replace(output)
 
 
-def render(scene, data_dir, output, *, mixed=False, simulation_only=False, labels_override=None):
+def render(scene, data_dir, output, *, mixed=False, simulation_only=False, labels_override=None, final_replays=None):
     fps = 15 if mixed and output.suffix.lower() == ".gif" else FPS
     candidate = "student" if mixed else "compact5"
     metrics = read_json(data_dir / "metrics.json")
@@ -125,6 +125,13 @@ def render(scene, data_dir, output, *, mixed=False, simulation_only=False, label
                                                  for label, seconds in wall.items()}) for tick in clocks]
         sequence = same_time + [same_time[-1]] * (fps // 2) + same_compute + [same_compute[-1]] * fps
         poster_frame = 0 if garment else len(same_time) + fps // 2 + finish
+    if final_replays is not None:
+        count = len(final_replays[candidate])
+        indices = {label: len(time) - 1 for label in labels}
+        if any(len(final_replays[label]) != count for label in labels):
+            raise ValueError("The two methods must have the same number of terminal replays")
+        for index in range(count):
+            sequence.extend([("repeat", index, indices)] * fps)
     output.parent.mkdir(parents=True, exist_ok=True)
     temporary = output.with_suffix(".tmp.mp4")
     codec = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "rawvideo", "-pixel_format", "rgb24",
@@ -136,10 +143,12 @@ def render(scene, data_dir, output, *, mixed=False, simulation_only=False, label
             for frame_index, (mode, clock, indices) in enumerate(sequence):
                 frame_key = mode, clock, tuple(indices.values())
                 if frame_key != last:
+                    terminal = mode == "repeat"
                     for label, (robot_mesh, cloth_mesh) in panels.items():
                         frame = indices[label]
                         robot_mesh.points = robot.points(qpos[frame])
-                        cloth_mesh.points = to_world(poses[label][frame])
+                        points = final_replays[label][clock][0] if terminal else poses[label][frame]
+                        cloth_mesh.points = to_world(points)
                         cloth_mesh.compute_normals(cell_normals=False, consistent_normals=False, inplace=True)
                     plotter.render()
                     picture = Image.new("RGB", (WIDTH, HEIGHT), BG)
@@ -147,11 +156,12 @@ def render(scene, data_dir, output, *, mixed=False, simulation_only=False, label
                     draw = ImageDraw.Draw(picture)
                     draw.text((34, 21), SCENE_TITLE[scene_type], font=title, fill=INK)
                     synchronized = mode == "simulation"
-                    title_line = "Same simulated time" if synchronized else "Same elapsed solver time"
+                    title_line = ("Final pose across repeated runs" if terminal else "Same simulated time" if synchronized
+                                  else "Same elapsed solver time")
                     limit = time[-1] if synchronized else final_clock
                     draw.text((34, 70), title_line, font=body, fill=MUTED)
-                    draw.text((WIDTH - 35, 67), f"Shared clock   {clock:.2f} / {limit:.2f} s", font=heading,
-                              fill=INK, anchor="ra")
+                    clock_text = f"Replay {clock + 1} / {count}" if terminal else f"Shared clock   {clock:.2f} / {limit:.2f} s"
+                    draw.text((WIDTH - 35, 67), clock_text, font=heading, fill=INK, anchor="ra")
                     draw.line((34, 106, WIDTH - 34, 106), fill=LINE, width=2)
                     draw.line((WIDTH // 2, 118, WIDTH // 2, 734), fill=LINE, width=2)
                     for col, label in enumerate(labels):
@@ -160,6 +170,17 @@ def render(scene, data_dir, output, *, mixed=False, simulation_only=False, label
                         elapsed = wall[label][frame]
                         draw.text((x, 118), labels[label], font=heading, fill=INK)
                         draw.text((x + 650, 121), f"{time[frame]:.2f} s simulated", font=body, fill=INK, anchor="ra")
+                        if terminal:
+                            row = final_replays[label][clock][1]
+                            rmse = row["final_rmse_to_nedo_first_mm"]
+                            rotation = row["final_angle_to_nedo_first_deg"]
+                            heading_text = "—" if rotation is None else f"{rotation:.2f}°"
+                            draw.text((x, 625), "Final pose relative to NeDO replay 1", font=body, fill=MUTED)
+                            draw.text((x, 655), f"RMSE {rmse:.2f} mm     Edge angle {heading_text}", font=heading, fill=INK)
+                            draw.text((x, 687), f"Cloth IPC  {row['self_poses']} poses / {row['self_paths']} paths", font=small, fill=INK)
+                            draw.text((x, 711), f"Robot–cloth IPC  {row['robot_poses']} poses / {row['robot_paths']} paths",
+                                      font=small, fill=INK)
+                            continue
                         draw.text((x, 625), action_at(time[frame], garment, lift, dangle), font=body, fill=INK)
                         if not simulation_only:
                             p95 = report[label]["timing"]["p95_ms"]

@@ -30,6 +30,9 @@ CASES = {
 EPOCH_LINE = re.compile(r"^Epoch (\d+)/(\d+) \| (\d+) steps \| loss ([\d.eE+-]+) \| ([\d.]+)s")
 TIMING_LINE = re.compile(r"^([a-z_-]+) (\{.+\})$")
 OFFICIAL_VERSION = "v0.14B"
+ROBOT_VERSION = "v0.14C"
+ROBOT_RUN = ROOT / "outputs" / "line-v014c"
+ROBOT_CASES = {"robot-dangle": "한 점 매달기", "robot-square": "양팔 사각 천 접기"}
 OFFICIAL_STEPS = 500_000
 OFFICIAL_BATCH_SIZE = 8
 WEIGHTS_NAME = re.compile(r"^weights_(\d+)\.pt$")
@@ -133,6 +136,57 @@ def official_state(run, runtime_log):
                          "backup": saved.get("backup_step"),
                          "updated": updated.isoformat() if updated else None, "fresh": fresh and not (error or retrying),
                          "batch_size": OFFICIAL_BATCH_SIZE, "points": points}}
+
+
+def robot_training_state(run):
+    full = (run / "full" / "status.json").is_file()
+    training = run / "full" if full else run
+    status_path = training / "status.json"
+    status = read_json(status_path) or {}
+    variant = status.get("variant")
+    log = training / "train.jsonl"
+    points = []
+    for line in tail(log):
+        try:
+            row = json.loads(line)
+            if row.get("variant") == variant and type(row.get("step")) is int and isfinite(row["cumulative_loss"]):
+                points.append(row)
+        except (ValueError, TypeError, KeyError):
+            continue
+    updated = last_update(status_path) or last_update(run / "dataset.json")
+    scenes = []
+    for key, name in ROBOT_CASES.items():
+        full_result = run / "full" / "evaluation" / key
+        full_ready = (full_result / "repeatability.json").is_file() and (full_result / "gt_pred.gif").is_file()
+        folder = full_result if full_ready else run / "evaluation" / key
+        record = read_json(folder / "repeatability.json") or {}
+        methods = record.get("methods", {})
+        student, teacher = (methods.get(method, {}) for method in ("student", "teacher10"))
+        scenes.append({"name": name, "student": student.get("p95_ms"), "teacher": teacher.get("p95_ms"),
+                       "poses": student.get("self_pose_max"), "paths": student.get("self_path_max"),
+                       "robot_paths": student.get("robot_path_max"),
+                       "jitter": student.get("final_rmse_pair_max_mm"), "direction": student.get("final_angle_pair_max_deg"),
+                       "full": full_ready,
+                       "video": (f"/media/{key}?run={ROBOT_VERSION}&basis={'full' if full_ready else 'pilot'}"
+                                 if (folder / "gt_pred.gif").is_file() else None)})
+    dataset = (read_json(run / "dataset.json") or {}).get("episodes", [])
+    prepared = len(dataset) or len(list((run / "episodes").glob("*.npz")))
+    train_count = sum(row["split"] == "train" for row in dataset)
+    validation_count = len(dataset) - train_count
+    phases = {"data": "MuJoCo 학습 데이터 준비 중", "training": "무증류 학습 중", "validation": "검증 장면 재생 중",
+              "evaluation": "보류 장면 반복 평가 중", "rendering": "비교 GIF 생성 중", "complete": "학습·평가 완료",
+              "error": "실행 오류 확인 중"}
+    phase = phases.get(status.get("phase"), phases["data"])
+    if status.get("phase") in ("training", "validation"):
+        phase = f"{'본학습' if full else '파일럿'} · {phase}"
+    return {"version": ROBOT_VERSION, "phase": phase,
+            "errors": [status["error"]] if status.get("error") else [], "report": f"/report?run={ROBOT_VERSION}",
+            "log": status.get("activity", []) + [f"{p['step']:,} 업데이트 · 누적 손실 {p['cumulative_loss']:.5g}" for p in points[-4:]],
+            "robot": {"total": max(1, status.get("total", 15000)), "latest": points[-1] if points else None,
+                      "checkpoint": status.get("checkpoint"), "updated": updated.isoformat() if updated else None,
+                      "fresh": bool(updated and (datetime.now(timezone.utc) - updated).total_seconds() < 120),
+                      "points": points[-80:], "variant": variant, "prepared": prepared, "train": train_count,
+                      "validation": validation_count, "parameters": status.get("parameters", 29142)}, "scenes": scenes}
 
 
 def training_stage(path, name, total):
@@ -348,13 +402,18 @@ class Handler(BaseHTTPRequestHandler):
             return self.response(403, {"error": "로컬 주소로 접속하세요."})
         request = urlsplit(self.path)
         path = request.path
-        run = parse_qs(request.query).get("run", [None])[0]
-        use_official = bool(self.server.official_run and (run is None or run == OFFICIAL_VERSION))
+        query = parse_qs(request.query)
+        run = query.get("run", [None])[0]
+        use_robot = run == ROBOT_VERSION or run is None and ROBOT_RUN.is_dir()
+        use_official = bool(self.server.official_run and not use_robot and (run is None or run == OFFICIAL_VERSION))
         if path == "/api/state":
-            state = (official_state(self.server.official_run, self.server.official_log)
-                     if use_official else dashboard_state(self.server.run))
+            state = (robot_training_state(ROBOT_RUN) if use_robot else
+                     official_state(self.server.official_run, self.server.official_log) if use_official else
+                     dashboard_state(self.server.run))
             available = [self.server.run.name] + ([OFFICIAL_VERSION] if self.server.official_run else [])
-            if not use_official and state["report"]:
+            if ROBOT_RUN.is_dir():
+                available.append(ROBOT_VERSION)
+            if not (use_official or use_robot) and state["report"]:
                 state["report"] = f"/report?run={self.server.run.name}"
             return self.response(200, state | {"available": available})
         if path == "/api/chat":
@@ -368,12 +427,19 @@ class Handler(BaseHTTPRequestHandler):
             filename, kind = static[path]
             return self.send_body(200, (BASE / filename).read_bytes(), kind)
         key = path.removeprefix("/media/")
+        if run == ROBOT_VERSION and key in ROBOT_CASES:
+            base = ROBOT_RUN / "full" if query.get("basis") == ["full"] else ROBOT_RUN
+            video = base / "evaluation" / key / "gt_pred.gif"
+            if video.is_file():
+                return self.send_body(200, video.read_bytes(), "image/gif")
         if path.startswith("/media/") and key in CASES:
             path = video_path(self.server.run, key)
             if path.is_file():
                 return self.send_body(200, path.read_bytes(), "image/gif")
         if path == "/report":
-            filename = "line-v0.14b.md" if use_official else f"nedo-{self.server.run.name}-five-updates.md"
+            robot_report = "line-v0.14c.md" if (ROOT / "docs" / "line-v0.14c.md").is_file() else "line-v0.14c-training-guide.md"
+            filename = (robot_report if use_robot else "line-v0.14b.md" if use_official else
+                        f"nedo-{self.server.run.name}-five-updates.md")
             report = ROOT / "docs" / filename
             if report.is_file():
                 return self.send_body(200, report.read_bytes(), "text/plain; charset=utf-8")

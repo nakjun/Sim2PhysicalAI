@@ -2,7 +2,7 @@
 
 **LiNE: A Lightweight Neural Optimizer for Cloth Simulation in Robotic Manipulation**
 
-- 차기 로봇 조작 중심 모델의 단계별 실험 설계는 [LiNE v0.14C 학습 가이드](line-v0.14c-training-guide.md)에 기록했다.
+- 차기 로봇 조작 중심 모델의 단계별 실험 설계와 첫 비교 결과는 별도 기록에서 확인할 수 있다. [LiNE v0.14C 학습 가이드](line-v0.14c-training-guide.md) · [파일럿과 반복 평가](line-v0.14c.md)
 
 ## 환경과 라이브러리
 

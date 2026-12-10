@@ -22,7 +22,13 @@ def load_optimizer(checkpoint, device="cuda"):
     from nedo.nn.network import LearnedOptimizer
 
     state = torch.load(checkpoint, weights_only=True, map_location=device)
-    network = LearnedOptimizer(**state["config"]).to(device).eval()
+    if state.get("contact_features"):
+        from line_robot_optimizer import RobotContactOptimizer
+
+        network = RobotContactOptimizer(**state["config"])
+    else:
+        network = LearnedOptimizer(**state["config"])
+    network = network.to(device).eval()
     network.load_state_dict(state["network"])
     minimum = float(state.get("minimum_step_m", 0.0))
     if not 0 <= minimum <= .0015:
@@ -65,11 +71,15 @@ class CapturedUpdate:
 
         history = inputs["history"]
         values = (inputs["gradient"], history.last_gradient, history.last_update, history.log_scale, inputs["pinned"])
+        if "robot_features" in inputs:
+            values += (inputs["robot_features"],)
         if self.graph is None:
             self.buffers = [value.clone() for value in values]
-            gradient, last_grad, last_update, log_scale, pinned = self.buffers
+            gradient, last_grad, last_update, log_scale, pinned = self.buffers[:5]
             fixed = dict(gradient=gradient, history=History(last_grad, last_update, log_scale),
                          pinned=pinned, graph=inputs["graph"])
+            if len(self.buffers) == 6:
+                fixed["robot_features"] = self.buffers[5]
             stream = torch.cuda.current_stream()
             warmup = torch.cuda.Stream()
             warmup.wait_stream(stream)
@@ -89,7 +99,8 @@ class CapturedUpdate:
 
 class IterativeCloth:
     def __init__(self, rest, faces, targets, masks, *, initial_network=None, commit_frames=None, active_grasps=None,
-                 settle_frames=None, enable_dat=True, body_motion=None, body_surface_contacts=False):
+                 settle_frames=None, enable_dat=True, body_motion=None, body_surface_contacts=False,
+                 material_overrides=None):
         from nedo.state import Control
 
         rest = torch.as_tensor(rest, dtype=torch.float32)
@@ -105,7 +116,8 @@ class IterativeCloth:
             raise ValueError("Collider vertices and faces must match the cloth control timeline")
         settings = SimpleNamespace(device="cuda", iterations=10, max_scale=0.0015, dat=enable_dat)
         self.solver, *_ = make_fold_problem(settings, surface=(rest, faces, initial_mask), network=initial_network,
-                                            body_faces=body_faces, body_surface_contacts=body_surface_contacts)
+                                            body_faces=body_faces, body_surface_contacts=body_surface_contacts,
+                                            material_overrides=material_overrides)
         self.initial_network = self.solver.network
         self.native_update = self.solver.network_update
         self.native_detect = self.solver.detect
@@ -221,8 +233,11 @@ class IterativeCloth:
             solver.network_update = self.captured[key]
             if solver.start_from_committed and solver.network_update.graph is None:
                 initial = solver.model.rest[None]
-                solver.network_update({"gradient": torch.zeros_like(initial), "history": model.initial_history(initial),
-                                       "pinned": solver.model.pinned, "graph": solver.graph})
+                example = {"gradient": torch.zeros_like(initial), "history": model.initial_history(initial),
+                           "pinned": solver.model.pinned, "graph": solver.graph}
+                if hasattr(model, "contact_encoder"):
+                    example["robot_features"] = initial.new_zeros((initial.shape[1], model.contact_encoder.in_features))
+                solver.network_update(example)
         elif minimum_log_scale is not None:
             def update_with_floor(inputs):
                 return lift_step_scale(*self.native_update(inputs), minimum_log_scale)
@@ -363,14 +378,20 @@ class IterativeCloth:
 class FiveUpdateCloth(IterativeCloth):
     """Use five shared learned updates on each committed state."""
 
-    def __init__(self, rest, faces, targets, masks, network, *, body_motion=None, body_surface_contacts=False):
+    def __init__(self, rest, faces, targets, masks, network, *, body_motion=None, body_surface_contacts=False, body_parts=None,
+                 material_overrides=None):
         if getattr(network, "physical_iterations", None) != LEARNED_REFINEMENTS:
             raise ValueError("The student must have a five-update checkpoint")
         super().__init__(rest, faces, targets, masks, initial_network=network, enable_dat=False,
-                         body_motion=body_motion, body_surface_contacts=body_surface_contacts)
+                         body_motion=body_motion, body_surface_contacts=body_surface_contacts,
+                         material_overrides=material_overrides)
         self.solver.start_from_committed = True
         self.solver.inertial_blend = network.inertial_blend
         self.solver.robot_contact_response = getattr(network, "robot_contact_response", "committed")
+        if hasattr(network, "contact_encoder"):
+            from line_robot_optimizer import classify_components
+
+            classify_components(self.solver, body_parts)
 
     def run(self, network=None, iterations=LEARNED_REFINEMENTS, *, dat=False, trace=False, capture_update=False):
         if (network is not None and network is not self.initial_network) or iterations != LEARNED_REFINEMENTS or dat:
