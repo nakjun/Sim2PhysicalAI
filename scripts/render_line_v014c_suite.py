@@ -36,6 +36,7 @@ def main():
     parser.add_argument("--input", type=Path, required=True)
     parser.add_argument("--cases", nargs="+", choices=CASES + (TSHIRT_LIFT_CASE,), default=CASES)
     parser.add_argument("--wait", type=int, default=0, help="Seconds to wait per case for persisted audit results")
+    parser.add_argument("--label", default="LiNE v0.14C retrained / 5 updates")
     args = parser.parse_args()
     for case in args.cases:
         folder = args.input / case
@@ -44,7 +45,7 @@ def main():
         wait_for_audit(folder / "metrics.json", args.wait)
         if output.is_file() and gif.is_file():
             continue
-        label = "LiNE v0.14C retrained / 5 updates"
+        label = args.label
         if case in ROBOTS:
             render_robot(ROBOTS[case], folder, output, mixed=True,
                          labels_override={"teacher10": "NeDO / 10 + DAT", "student": label})

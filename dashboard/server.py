@@ -33,10 +33,14 @@ TIMING_LINE = re.compile(r"^([a-z_-]+) (\{.+\})$")
 OFFICIAL_VERSION = "v0.14B"
 ROBOT_VERSION = "v0.14C"
 ROBOT_RUN = ROOT / "outputs" / "line-v014c"
+SCRATCH_VERSION = "v0.15A"
+SCRATCH_RUN = ROOT / "outputs" / "line-v015a"
 ROBOT_CASES = {"robot-dangle": "한 점 매달기", "robot-square": "양팔 사각 천 접기"}
 NECK_LIFT = "robot-tshirt-neck-lift"
 NECK_LIFT_LABEL = "티셔츠 목둘레 들기·당기기"
 ROBOT_SUITE_CASES = ROBOT_CASES | CASES
+SCRATCH_CASES = {key: CASES[key] for key in ("diagonal_slide", "delayed_twist", "reopen_refold", "robot-skirt")}
+SCRATCH_CASES[NECK_LIFT] = NECK_LIFT_LABEL
 OFFICIAL_STEPS = 500_000
 OFFICIAL_BATCH_SIZE = 8
 WEIGHTS_NAME = re.compile(r"^weights_(\d+)\.pt$")
@@ -142,12 +146,13 @@ def official_state(run, runtime_log):
                          "batch_size": OFFICIAL_BATCH_SIZE, "points": points}}
 
 
-def robot_training_state(run):
+def robot_training_state(run, version=ROBOT_VERSION):
+    scratch = version == SCRATCH_VERSION
     stabilizing = (run / "stability" / "status.json").is_file()
     multi = (run / "stability" / "multi" / "status.json").is_file()
     full = (run / "full" / "status.json").is_file()
     training = run / "stability" / "multi" if multi else run / "stability" if stabilizing else run / "full" if full else run
-    tag = "양팔 포함 안정화 탐색" if multi else "안정화 탐색" if stabilizing else "본학습" if full else "파일럿"
+    tag = "무작위 초기화" if scratch else "양팔 포함 안정화 탐색" if multi else "안정화 탐색" if stabilizing else "본학습" if full else "파일럿"
     status_path = training / "status.json"
     status = read_json(status_path) or {}
     variant = status.get("variant")
@@ -171,11 +176,11 @@ def robot_training_state(run):
     recent = ({"median": median(recent_losses), "p95": recent_losses[max(0, (95 * len(recent_losses) + 99) // 100 - 1)],
                "count": len(recent_losses), "rejected": sum(point.get("rejected", 0) for point in points[-40:])}
               if recent_losses else None)
-    suite = run / "stability" / "full-suite"
+    suite = run / "evaluation" if scratch else run / "stability" / "full-suite"
     pickup = run / "stability" / "tshirt-neck-lift-final" / NECK_LIFT
     suite_active = (suite / "setup.json").is_file()
     pickup_ready = (pickup / "metrics.json").is_file() and (pickup / "gt_pred.gif").is_file()
-    board_cases = ROBOT_SUITE_CASES if suite_active else ROBOT_CASES
+    board_cases = SCRATCH_CASES if scratch else ROBOT_SUITE_CASES if suite_active else ROBOT_CASES
     if pickup_ready:
         board_cases = {NECK_LIFT if key == "robot-tshirt" else key:
                        NECK_LIFT_LABEL if key == "robot-tshirt" else name for key, name in board_cases.items()}
@@ -183,7 +188,7 @@ def robot_training_state(run):
     scenes = []
     for key, name in board_cases.items():
         if key not in ROBOT_CASES:
-            folder = pickup if key == NECK_LIFT else suite / key
+            folder = pickup if key == NECK_LIFT and not scratch else suite / key
             record = read_json(folder / "metrics.json") or read_json(folder / "timing.json") or {}
             methods = record.get("methods", {})
             student, teacher = (methods.get(method, {}) for method in ("student", "teacher10"))
@@ -197,7 +202,7 @@ def robot_training_state(run):
                            "robot_paths": len(robot["unsafe_frame_paths"]) if robot is not None else None,
                            "jitter": student.get("refinement_ccd", {}).get("ordinary_to_traced_final_rmse_mm"),
                            "direction": None, "basis": "suite",
-                           "video": f"/media/{key}?run={ROBOT_VERSION}&basis=suite"
+                           "video": f"/media/{key}?run={version}&basis=suite"
                            if (folder / "gt_pred.gif").is_file() and (folder / "gt_pred.mp4").is_file() else None})
             continue
         options = [("multi", run / "stability" / "multi" / "evaluation" / key),
@@ -222,20 +227,24 @@ def robot_training_state(run):
     prepared = len(dataset) or len(list((run / "episodes").glob("*.npz")))
     train_count = sum(row["split"] == "train" for row in dataset)
     validation_count = len(dataset) - train_count
+    if scratch:
+        config = read_json(run / "config.json") or {}
+        train_count, validation_count = config.get("training", 0), config.get("validation", 0)
+        prepared = train_count + validation_count
     phases = {"data": "MuJoCo 학습 데이터 준비 중", "training": "무증류 학습 중", "validation": "검증 장면 재생 중",
               "evaluation": "보류 장면 반복 평가 중", "rendering": "비교 GIF 생성 중", "complete": "학습·평가 완료",
               "error": "실행 오류 확인 중", "cancelled": "사용자 요청으로 학습 중지"}
     phase = phases.get(status.get("phase"), phases["data"])
     if status.get("phase") in ("training", "validation"):
         phase = f"{tag} · {phase}"
-    if suite_active:
+    if suite_active and status.get("phase") != "error":
         count = len(scenes)
         timed = sum(scene["student"] is not None for scene in scenes)
         audited = sum(scene["audited"] for scene in scenes)
         rendered = sum(bool(scene["video"]) for scene in scenes)
         phase = f"전체 테스트 · 속도 {timed}/{count} · IPC {audited}/{count} · GIF {rendered}/{count}"
-    return {"version": ROBOT_VERSION, "phase": phase,
-            "errors": [status["error"]] if status.get("error") else [], "report": f"/report?run={ROBOT_VERSION}",
+    return {"version": version, "phase": phase,
+            "errors": [status["error"]] if status.get("error") else [], "report": f"/report?run={version}",
             "log": status.get("activity", []) + [f"{p['step']:,} 업데이트 · 누적 손실 {p['cumulative_loss']:.5g}" for p in points[-4:]],
             "robot": {"total": max(1, status.get("total", 15000)), "latest": points[-1] if points else None,
                       "checkpoint": points[-1]["step"] if history and stabilizing else status.get("checkpoint"),
@@ -244,7 +253,7 @@ def robot_training_state(run):
                                     and (datetime.now(timezone.utc) - updated).total_seconds() < 120),
                       "points": points[-80:], "variant": variant, "prepared": prepared, "train": train_count,
                       "validation": validation_count, "parameters": status.get("parameters", 29142),
-                      "recent": recent if stabilizing else None, "history": history}, "scenes": scenes}
+                      "recent": recent if stabilizing or scratch else None, "history": history}, "scenes": scenes}
 
 
 def training_stage(path, name, total):
@@ -462,16 +471,20 @@ class Handler(BaseHTTPRequestHandler):
         path = request.path
         query = parse_qs(request.query)
         run = query.get("run", [None])[0]
-        use_robot = run == ROBOT_VERSION or run is None and ROBOT_RUN.is_dir()
-        use_official = bool(self.server.official_run and not use_robot and (run is None or run == OFFICIAL_VERSION))
+        use_scratch = run == SCRATCH_VERSION or run is None and (SCRATCH_RUN / "status.json").is_file()
+        use_robot = run == ROBOT_VERSION or run is None and ROBOT_RUN.is_dir() and not use_scratch
+        use_official = bool(self.server.official_run and not (use_robot or use_scratch) and (run is None or run == OFFICIAL_VERSION))
         if path == "/api/state":
-            state = (robot_training_state(ROBOT_RUN) if use_robot else
+            state = (robot_training_state(SCRATCH_RUN, SCRATCH_VERSION) if use_scratch else
+                     robot_training_state(ROBOT_RUN) if use_robot else
                      official_state(self.server.official_run, self.server.official_log) if use_official else
                      dashboard_state(self.server.run))
             available = [self.server.run.name] + ([OFFICIAL_VERSION] if self.server.official_run else [])
             if ROBOT_RUN.is_dir():
                 available.append(ROBOT_VERSION)
-            if not (use_official or use_robot) and state["report"]:
+            if (SCRATCH_RUN / "status.json").is_file():
+                available.append(SCRATCH_VERSION)
+            if not (use_official or use_robot or use_scratch) and state["report"]:
                 state["report"] = f"/report?run={self.server.run.name}"
             return self.response(200, state | {"available": available})
         if path == "/api/chat":
@@ -485,6 +498,10 @@ class Handler(BaseHTTPRequestHandler):
             filename, kind = static[path]
             return self.send_body(200, (BASE / filename).read_bytes(), kind)
         key = path.removeprefix("/media/")
+        if run == SCRATCH_VERSION and key in SCRATCH_CASES:
+            video = SCRATCH_RUN / "evaluation" / key / "gt_pred.gif"
+            if video.is_file():
+                return self.send_body(200, video.read_bytes(), "image/gif")
         if run == ROBOT_VERSION and (key == NECK_LIFT or key in ROBOT_SUITE_CASES):
             basis = query.get("basis", ["pilot"])[0]
             base = (ROBOT_RUN / "stability" / "multi" if basis == "multi" else
@@ -503,7 +520,7 @@ class Handler(BaseHTTPRequestHandler):
             robot_report = next((name for name in ("line-v0.14c-full-suite.md", "line-v0.14c-stability.md",
                                                     "line-v0.14c.md", "line-v0.14c-training-guide.md")
                                  if (ROOT / "docs" / name).is_file()), "line-v0.14c-training-guide.md")
-            filename = (robot_report if use_robot else "line-v0.14b.md" if use_official else
+            filename = ("line-v0.15a.md" if use_scratch else robot_report if use_robot else "line-v0.14b.md" if use_official else
                         f"nedo-{self.server.run.name}-five-updates.md")
             report = ROOT / "docs" / filename
             if report.is_file():

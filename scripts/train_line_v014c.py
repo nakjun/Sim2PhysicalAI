@@ -191,7 +191,8 @@ def cloth_contact_terms(solver, state, current, proposal):
     return contact_penalty(gaps, .0015)
 
 
-def differentiable_window(episode, model, start, horizon, with_contacts, perturbation=None, *, diagnostics=None):
+def differentiable_window(episode, model, start, horizon, with_contacts, perturbation=None, *, diagnostics=None,
+                          path_objective=None, path_weight=0.):
     from nedo.state import History, State
     from line_robot_optimizer import robot_contact_features
 
@@ -216,12 +217,13 @@ def differentiable_window(episode, model, start, horizon, with_contacts, perturb
     terms, losses = [], []
     edges = solver.model.edges
     rest_lengths = torch.linalg.vector_norm(solver.model.rest[edges[:, 1]] - solver.model.rest[edges[:, 0]], dim=-1)
-    for control in sim.controls[start:start + horizon]:
+    for frame, control in enumerate(sim.controls[start:start + horizon], start + 1):
         fixed, command = configure_step(solver, control)
         state = State(pos.detach(), vel.detach(), history=history.detach())
         solver.prepare(state, command)
         proxy = solver.constrain(pos + damped_dt * solver.inertial_blend * vel, command)
         candidate = residual_backward(state.candidate, proxy)
+        path = [pos, candidate] if path_objective is not None and frame in path_objective else None
         energy = candidate.new_zeros(())
         free = (~fixed).clone()
         gradient = None
@@ -241,6 +243,8 @@ def differentiable_window(episode, model, start, horizon, with_contacts, perturb
             energy = energy + ((trial[free] - trial[free].detach()) * directions).sum(-1).mean() * 1000.
             history = History(proposal.last_gradient, (trial - candidate)[None], scale)
             candidate = trial
+            if path is not None:
+                path.append(candidate)
         with torch.no_grad():
             value, _ = solver.energy.evaluate(candidate.detach(), state.inertial, state.positions, state.body_contact,
                                                cloth_pairs=state.collision_snapshot.contacts)
@@ -265,6 +269,8 @@ def differentiable_window(episode, model, start, horizon, with_contacts, perturb
             term = term + .20 * robot + .12 * (direct + mid) + .20 * stretch + .025 * acceleration
             if diagnostics is not None:
                 diagnostics.append(torch.stack((physical, robot, direct + mid, stretch, acceleration)).detach())
+        if path is not None:
+            term = term + path_weight * path_objective[frame](path)
         terms.append(term)
         losses.append(physical.detach())
         vel = (candidate - pos) / dt
