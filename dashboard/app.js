@@ -184,8 +184,8 @@ function showRun(data) {
   if (robot) {
     byId("stages").replaceChildren(officialProgress(robot));
     plotLoss(robot.points, true);
-    const audited = data.scenes.filter(scene => scene.student != null);
-    const labels = {pilot: "파일럿", full: "본학습", stability: "안정화", multi: "안정화"};
+    const audited = data.scenes.filter(scene => scene.audited);
+    const labels = {pilot: "파일럿", full: "본학습", stability: "안정화", multi: "안정화", suite: "전체"};
     const basis = audited.length && audited.every(scene => scene.basis === audited[0].basis) ? labels[audited[0].basis] : "";
     byId("counts").textContent = `${basis} 반복 평가 ${audited.length}/${data.scenes.length}`;
   } else {
@@ -199,7 +199,7 @@ function showRun(data) {
   byId("scenes").replaceChildren(...data.scenes.map(scene => {
     const tr = make("tr");
     const vals = [scene.name, fmt(scene.teacher, 2, " ms"), fmt(scene.student, 2, " ms"),
-      scene.paths == null ? "—" : robot ? `${n.format(scene.paths)} / ${n.format(scene.robot_paths)}` : `${n.format(scene.poses)} / ${n.format(scene.paths)}`,
+      scene.paths == null ? "—" : robot ? `${n.format(scene.paths)} / ${scene.robot_paths == null ? "—" : n.format(scene.robot_paths)}` : `${n.format(scene.poses)} / ${n.format(scene.paths)}`,
       robot && scene.jitter != null ? `${fmt(scene.jitter, 2, " mm")} / ${fmt(scene.direction, 2, "°")}` : fmt(scene.jitter, 3, " mm")];
     for (const [idx, value] of vals.entries()) {
       const cell = make("td", value);

@@ -34,6 +34,7 @@ OFFICIAL_VERSION = "v0.14B"
 ROBOT_VERSION = "v0.14C"
 ROBOT_RUN = ROOT / "outputs" / "line-v014c"
 ROBOT_CASES = {"robot-dangle": "한 점 매달기", "robot-square": "양팔 사각 천 접기"}
+ROBOT_SUITE_CASES = ROBOT_CASES | CASES
 OFFICIAL_STEPS = 500_000
 OFFICIAL_BATCH_SIZE = 8
 WEIGHTS_NAME = re.compile(r"^weights_(\d+)\.pt$")
@@ -168,8 +169,28 @@ def robot_training_state(run):
     recent = ({"median": median(recent_losses), "p95": recent_losses[max(0, (95 * len(recent_losses) + 99) // 100 - 1)],
                "count": len(recent_losses), "rejected": sum(point.get("rejected", 0) for point in points[-40:])}
               if recent_losses else None)
+    suite = run / "stability" / "full-suite"
+    suite_active = (suite / "setup.json").is_file()
     scenes = []
-    for key, name in ROBOT_CASES.items():
+    for key, name in (ROBOT_SUITE_CASES if suite_active else ROBOT_CASES).items():
+        if suite_active and key not in ROBOT_CASES:
+            folder = suite / key
+            record = read_json(folder / "metrics.json") or read_json(folder / "timing.json") or {}
+            methods = record.get("methods", {})
+            student, teacher = (methods.get(method, {}) for method in ("student", "teacher10"))
+            ccd, robot = student.get("ccd"), student.get("robot_contact_ccd")
+            updated = max((stamp for stamp in (updated, last_update(folder / "metrics.json"),
+                                               last_update(folder / "timing.json")) if stamp), default=None)
+            scenes.append({"name": name, "student": student.get("timing", {}).get("p95_ms"),
+                           "teacher": teacher.get("timing", {}).get("p95_ms"), "audited": ccd is not None,
+                           "poses": len(ccd["pose_intersections_frames"]) if ccd is not None else None,
+                           "paths": len(ccd["unsafe_committed_frame_segments"]) if ccd is not None else None,
+                           "robot_paths": len(robot["unsafe_frame_paths"]) if robot is not None else None,
+                           "jitter": student.get("refinement_ccd", {}).get("ordinary_to_traced_final_rmse_mm"),
+                           "direction": None, "basis": "suite",
+                           "video": f"/media/{key}?run={ROBOT_VERSION}&basis=suite"
+                           if (folder / "gt_pred.gif").is_file() and (folder / "gt_pred.mp4").is_file() else None})
+            continue
         options = [("multi", run / "stability" / "multi" / "evaluation" / key),
                    ("stability", run / "stability" / "evaluation" / key), ("full", run / "full" / "evaluation" / key)]
         basis, folder = next(((basis, path) for basis, path in options if (path / "repeatability.json").is_file()
@@ -181,7 +202,7 @@ def robot_training_state(run):
                        "poses": student.get("self_pose_max"), "paths": student.get("self_path_max"),
                        "robot_paths": student.get("robot_path_max"),
                        "jitter": student.get("final_rmse_pair_max_mm"), "direction": student.get("final_angle_pair_max_deg"),
-                       "basis": basis,
+                       "basis": basis, "audited": bool(record),
                        "video": (f"/media/{key}?run={ROBOT_VERSION}&basis={basis}"
                                  if (folder / "gt_pred.gif").is_file() else None)})
     if stabilizing:
@@ -198,6 +219,12 @@ def robot_training_state(run):
     phase = phases.get(status.get("phase"), phases["data"])
     if status.get("phase") in ("training", "validation"):
         phase = f"{tag} · {phase}"
+    if suite_active:
+        count = len(scenes)
+        timed = sum(scene["student"] is not None for scene in scenes)
+        audited = sum(scene["audited"] for scene in scenes)
+        rendered = sum(bool(scene["video"]) for scene in scenes)
+        phase = f"전체 테스트 · 속도 {timed}/{count} · IPC {audited}/{count} · GIF {rendered}/{count}"
     return {"version": ROBOT_VERSION, "phase": phase,
             "errors": [status["error"]] if status.get("error") else [], "report": f"/report?run={ROBOT_VERSION}",
             "log": status.get("activity", []) + [f"{p['step']:,} 업데이트 · 누적 손실 {p['cumulative_loss']:.5g}" for p in points[-4:]],
@@ -449,11 +476,12 @@ class Handler(BaseHTTPRequestHandler):
             filename, kind = static[path]
             return self.send_body(200, (BASE / filename).read_bytes(), kind)
         key = path.removeprefix("/media/")
-        if run == ROBOT_VERSION and key in ROBOT_CASES:
+        if run == ROBOT_VERSION and key in ROBOT_SUITE_CASES:
             basis = query.get("basis", ["pilot"])[0]
             base = (ROBOT_RUN / "stability" / "multi" if basis == "multi" else
                     ROBOT_RUN / basis if basis in ("full", "stability") else ROBOT_RUN)
-            video = base / "evaluation" / key / "gt_pred.gif"
+            directory = ROBOT_RUN / "stability" / "full-suite" if basis == "suite" else base / "evaluation"
+            video = directory / key / "gt_pred.gif"
             if video.is_file():
                 return self.send_body(200, video.read_bytes(), "image/gif")
         if path.startswith("/media/") and key in CASES:
@@ -461,7 +489,8 @@ class Handler(BaseHTTPRequestHandler):
             if path.is_file():
                 return self.send_body(200, path.read_bytes(), "image/gif")
         if path == "/report":
-            robot_report = next((name for name in ("line-v0.14c-stability.md", "line-v0.14c.md", "line-v0.14c-training-guide.md")
+            robot_report = next((name for name in ("line-v0.14c-full-suite.md", "line-v0.14c-stability.md",
+                                                    "line-v0.14c.md", "line-v0.14c-training-guide.md")
                                  if (ROOT / "docs" / name).is_file()), "line-v0.14c-training-guide.md")
             filename = (robot_report if use_robot else "line-v0.14b.md" if use_official else
                         f"nedo-{self.server.run.name}-five-updates.md")

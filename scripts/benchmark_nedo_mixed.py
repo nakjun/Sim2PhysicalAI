@@ -120,7 +120,9 @@ def timing_case(name, output, entries, models, repeats, *, five=False, robot_col
             samples[key].append(run(key))
     poses = {key: run(key, capture=True) for key in order}
     report = {"vertices": len(sim.rest), "physics_steps": len(time) - 1, "duration_s": float(time[-1]),
-              "scene": name, "warmup_steps": warmup, "methods": {}} | scenery
+              "scene": name, "warmup_steps": warmup, "methods": {},
+              "mesh_sha256": sha256(sim.rest.tobytes() + sim.faces.tobytes()).hexdigest(),
+              "control_sha256": sha256(sim.targets.tobytes() + sim.masks.tobytes()).hexdigest()} | scenery
     arrays = {**geometry, "rest": sim.rest, "faces": sim.faces, "edges": sim.edges,
               "targets": sim.targets, "masks": sim.masks}
     arrays.pop("spec", None)
@@ -143,13 +145,18 @@ def timing_case(name, output, entries, models, repeats, *, five=False, robot_col
     print(name, {key: round(method["timing"]["p95_ms"], 3) for key, method in report["methods"].items()}, flush=True)
 
 
-def grade_case(name, output, student=None):
+def grade_case(name, output, student=None, *, compare_audit_replay=False):
     path = output / name
     report = json.loads((path / "timing.json").read_text(encoding="utf-8"))
     data = archive(path / "rollout.npz")
     rest, faces, edges, time, masks = (data[key] for key in ("rest", "faces", "edges", "time_s", "masks"))
     iteration_audit = None
     if student is not None:
+        if compare_audit_replay and "student_ordinary_positions" not in data and (path / "metrics.json").is_file():
+            previous = json.loads((path / "metrics.json").read_text(encoding="utf-8"))
+            if "refinement_ccd" in previous["methods"]["student"]:
+                raise ValueError(f"{name}: capture the ordinary replay again before comparing it with the trace")
+        ordinary = data.get("student_ordinary_positions", data["student_positions"])
         sim = FiveUpdateCloth(rest, faces, data["targets"], masks, student, body_motion=body_motion(data),
                               body_surface_contacts=report.get("robot_contact", {}).get("surface_samples", False),
                               body_parts=data.get("body_parts"))
@@ -164,9 +171,18 @@ def grade_case(name, output, student=None):
         iteration_audit = {"initialization": audit_solver_updates(initial, rest, faces, edges),
                            "updates": audit_solver_updates(learned, rest, faces, edges),
                            "replay_max_delta_mm": float(1000 * np.linalg.norm(
-                               positions - data["student_positions"], axis=-1).max())}
+                               positions - ordinary, axis=-1).max())}
+        if compare_audit_replay:
+            data["student_ordinary_positions"] = ordinary
+            iteration_audit["ordinary_replay_ccd"] = audit_reference(ordinary, rest, faces, edges)
+            if "body_positions" in data:
+                iteration_audit["ordinary_replay_robot_ccd"] = audit_robot_contact(ordinary, faces, edges, data, masks)
+            iteration_audit["ordinary_to_traced_final_rmse_mm"] = float(1000 * np.sqrt(np.square(
+                ordinary[-1, ~masks[-1]] - positions[-1, ~masks[-1]]).sum(axis=-1).mean()))
         data["student_positions"] = positions
-        np.savez_compressed(path / "rollout.npz", **data)
+        pending = path / "rollout.tmp.npz"
+        np.savez_compressed(pending, **data)
+        pending.replace(path / "rollout.npz")
     poses = {key: data[key + "_positions"] for key in report["methods"]}
     if name in ROBOTS:
         report["jitter"] = robot_jitter(rest, faces, time, masks, poses, lift=report.get("lift"))
@@ -218,6 +234,12 @@ def grade_case(name, output, student=None):
         student["meets_self_collision_goal"] &= not (
             iteration_audit["initialization"]["unsafe_accepted_paths"] or
             iteration_audit["updates"]["unsafe_accepted_paths"])
+        if compare_audit_replay:
+            saved = iteration_audit["ordinary_replay_ccd"]
+            student["meets_self_collision_goal"] &= not (saved["pose_intersections_frames"] or saved["unsafe_committed_frame_segments"])
+            if "ordinary_replay_robot_ccd" in iteration_audit:
+                saved_robot = iteration_audit["ordinary_replay_robot_ccd"]
+                student["meets_robot_collision_goal"] &= not (saved_robot["penetrating_frames"] or saved_robot["unsafe_frame_paths"])
     write_json(path / "metrics.json", report)
     print(name, {key: (len(row["ccd"]["pose_intersections_frames"]),
                        len(row["ccd"]["unsafe_committed_frame_segments"]))
@@ -231,10 +253,13 @@ def main():
     parser.add_argument("--dataset", type=Path, default=MIXED / "dataset.json")
     parser.add_argument("--output", type=Path, default=RUN / "evaluation")
     parser.add_argument("--before", type=Path, default=DESTINATION / "student.pt")
+    parser.add_argument("--skip-before", action="store_true", help="Compare NeDO with the selected checkpoint only")
     parser.add_argument("--checkpoint", type=Path, default=RUN / "student.pt")
     parser.add_argument("--cases", nargs="+", choices=CASES, default=DEFAULT_CASES)
     parser.add_argument("--repeats", type=int, default=3)
     parser.add_argument("--five", action="store_true", help="Use five-update checkpoints without DAT")
+    parser.add_argument("--compare-audit-replay", action="store_true",
+                        help="Audit the ordinary capture separately from the five-update instrumented replay")
     parser.add_argument("--robot-colliders", type=Path, help="Directory of exported Panda collider motion for timing")
     contact = parser.add_mutually_exclusive_group()
     contact.add_argument("--refined-robot-contact", action="store_true",
@@ -246,6 +271,8 @@ def main():
     args = parser.parse_args()
     if args.repeats < 1:
         parser.error("--repeats must be positive")
+    if args.compare_audit_replay and (args.phase != "audit" or not args.five):
+        parser.error("--compare-audit-replay requires five-update audit")
     if args.robot_colliders is not None and (not args.five or args.phase != "timing"):
         parser.error("--robot-colliders requires five-update timing; audit uses the captured colliders")
     if (args.refined_robot_contact or args.vertex_robot_contact or args.no_robot_contact) and (
@@ -264,16 +291,17 @@ def main():
             if recorded["checkpoint_sha256"] != sha256(args.checkpoint.read_bytes()).hexdigest():
                 raise ValueError("The audit checkpoint differs from the measured checkpoint")
         for name in args.cases:
-            grade_case(name, args.output, student)
+            grade_case(name, args.output, student, compare_audit_replay=args.compare_audit_replay)
         return
     manifest = json.loads(args.dataset.read_text(encoding="utf-8"))
     entries = {row["name"]: row for row in manifest["episodes"]
                if row["eligible"] and row["split"] == "test_public_fold"}
     args.output.mkdir(parents=True, exist_ok=True)
     loader = load_optimizer if args.five else model_from
-    models = {"previous": loader(args.before), "student": loader(args.checkpoint)}
     teacher = sum(p.numel() for p in torch.load(WEIGHTS, map_location="cpu", weights_only=True)["network"].values())
-    weights = {"teacher10": WEIGHTS, "previous": args.before, "student": args.checkpoint}
+    student_weights = {"student": args.checkpoint} if args.skip_before else {"previous": args.before, "student": args.checkpoint}
+    models = {key: loader(path) for key, path in student_weights.items()}
+    weights = {"teacher10": WEIGHTS} | student_weights
     counts = {"teacher10": teacher} | {k: sum(p.numel() for p in m.parameters()) for k, m in models.items()}
     robot_colliders = args.robot_colliders
     if robot_colliders is None and args.five and not args.no_robot_contact and any(name in ROBOTS for name in args.cases):
