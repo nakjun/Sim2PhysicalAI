@@ -1,0 +1,300 @@
+{
+  "version": "v0.17B",
+  "checkpoint_step": 250,
+  "adopted": false,
+  "repair_date_kst": "2026-12-12",
+  "prior_error": "[Errno 2] No such file or directory: '/mnt/c/Users/MSI/Documents/New project/outputs/line-v017b/references/hang-release-validation-00-01.npz'",
+  "validation_assets": {
+    "passed": true,
+    "references": [
+      {
+        "name": "hang-release-validation-00-01",
+        "split": "selection",
+        "sha256": "76bfcb2e18bc7a2203ae6994640d4c6b7c195b45b86932afd01a870f952162b4",
+        "frames": 455,
+        "audited_frames": 270
+      },
+      {
+        "name": "handoff-validation-00-01",
+        "split": "selection",
+        "sha256": "14906d8cece772791f5f54a049111dc13fb12f23b2db0005c5a24c74378babd7",
+        "frames": 676,
+        "audited_frames": 651
+      },
+      {
+        "name": "sequential-fold-validation-00-01",
+        "split": "selection",
+        "sha256": "dfdac51890999e866eaba61a88e88e71ac0b4a0c60df8f4d2ae33ac2b5c20b67",
+        "frames": 776,
+        "audited_frames": 78
+      },
+      {
+        "name": "hang-release-validation-01-02",
+        "split": "confirmation",
+        "sha256": "b6a8277f6cae22adcd73ce15833261e842e9aca6ee467d955a38b53e22993706",
+        "frames": 456,
+        "audited_frames": 18
+      },
+      {
+        "name": "handoff-validation-01-02",
+        "split": "confirmation",
+        "sha256": "42f0b58f31cd2a7bab7b6ace6a6fefbfc48acd5862487c0226394ed034dd2794",
+        "frames": 668,
+        "audited_frames": 21
+      },
+      {
+        "name": "sequential-fold-validation-01-02",
+        "split": "confirmation",
+        "sha256": "3cda052b7268b22c802147c4f0174d264f4b45206990c9490788dc9bfe8b0927",
+        "frames": 703,
+        "audited_frames": 65
+      }
+    ]
+  },
+  "baseline": {
+    "config": {
+      "sha256": "56da2b4f068a9059cf875c26ed00c7df5b0d9c2d00e4d346f6d8c9d56a1a30e2",
+      "repeats": 5,
+      "cases": [
+        "hang-release-validation-00-01",
+        "handoff-validation-00-01",
+        "sequential-fold-validation-00-01"
+      ]
+    },
+    "cases": {
+      "hang-release-validation-00-01": {
+        "rollout_mm": 34.28177882376196,
+        "final_mm": 25.532942358491596,
+        "audited_rmse_mm": 31.307531117338332,
+        "audited_frames": 270,
+        "reference_frames": 455,
+        "final_reference_valid": false,
+        "full_reference_valid": false,
+        "self_poses": 0,
+        "self_paths": 0,
+        "robot_paths": 78,
+        "grasp_peak_mm": 0.0,
+        "repeatability": [
+          {
+            "first_different": null,
+            "max_mm": 0.0,
+            "final_rmse_mm": 0.0
+          },
+          {
+            "first_different": null,
+            "max_mm": 0.0,
+            "final_rmse_mm": 0.0
+          },
+          {
+            "first_different": null,
+            "max_mm": 0.0,
+            "final_rmse_mm": 0.0
+          },
+          {
+            "first_different": null,
+            "max_mm": 0.0,
+            "final_rmse_mm": 0.0
+          },
+          {
+            "first_different": null,
+            "max_mm": 0.0,
+            "final_rmse_mm": 0.0
+          }
+        ],
+        "jitter_acceleration_rms_m_s2": 4.835984866228181,
+        "metric_note": "Full-rollout RMSE is relative to VBD; only audited_rmse_mm excludes unconverged/contact-invalid reference frames. Acceleration RMS includes commanded motion."
+      },
+      "handoff-validation-00-01": {
+        "rollout_mm": 15.539249025973424,
+        "final_mm": 46.61333165354793,
+        "audited_rmse_mm": 13.103803015572478,
+        "audited_frames": 651,
+        "reference_frames": 676,
+        "final_reference_valid": false,
+        "full_reference_valid": false,
+        "self_poses": 0,
+        "self_paths": 0,
+        "robot_paths": 280,
+        "grasp_peak_mm": 0.0,
+        "repeatability": [
+          {
+            "first_different": null,
+            "max_mm": 0.0,
+            "final_rmse_mm": 0.0
+          },
+          {
+            "first_different": null,
+            "max_mm": 0.0,
+            "final_rmse_mm": 0.0
+          },
+          {
+            "first_different": null,
+            "max_mm": 0.0,
+            "final_rmse_mm": 0.0
+          },
+          {
+            "first_different": null,
+            "max_mm": 0.0,
+            "final_rmse_mm": 0.0
+          },
+          {
+            "first_different": null,
+            "max_mm": 0.0,
+            "final_rmse_mm": 0.0
+          }
+        ],
+        "jitter_acceleration_rms_m_s2": 11.526653133142773,
+        "metric_note": "Full-rollout RMSE is relative to VBD; only audited_rmse_mm excludes unconverged/contact-invalid reference frames. Acceleration RMS includes commanded motion."
+      },
+      "sequential-fold-validation-00-01": {
+        "rollout_mm": 139.54016107583772,
+        "final_mm": 183.93567391747635,
+        "audited_rmse_mm": 10.685441419804567,
+        "audited_frames": 78,
+        "reference_frames": 776,
+        "final_reference_valid": false,
+        "full_reference_valid": false,
+        "self_poses": 430,
+        "self_paths": 430,
+        "robot_paths": 204,
+        "grasp_peak_mm": 0.0,
+        "repeatability": [
+          {
+            "first_different": null,
+            "max_mm": 0.0,
+            "final_rmse_mm": 0.0
+          },
+          {
+            "first_different": null,
+            "max_mm": 0.0,
+            "final_rmse_mm": 0.0
+          },
+          {
+            "first_different": null,
+            "max_mm": 0.0,
+            "final_rmse_mm": 0.0
+          },
+          {
+            "first_different": null,
+            "max_mm": 0.0,
+            "final_rmse_mm": 0.0
+          },
+          {
+            "first_different": null,
+            "max_mm": 0.0,
+            "final_rmse_mm": 0.0
+          }
+        ],
+        "jitter_acceleration_rms_m_s2": 124.62750997659971,
+        "metric_note": "Full-rollout RMSE is relative to VBD; only audited_rmse_mm excludes unconverged/contact-invalid reference frames. Acceleration RMS includes commanded motion."
+      }
+    }
+  },
+  "evaluation": {
+    "step": 250,
+    "checkpoint_sha256": "10a11c4e53f51c2c89e02f36bc20bf7bfa602cb02f3772839fbd8e07a2f970ef",
+    "cases": {
+      "hang-release-validation-00-01": {
+        "rollout_mm": 69.53356243874482,
+        "final_mm": 112.37117860386378,
+        "audited_rmse_mm": 38.51532965646532,
+        "audited_frames": 270,
+        "reference_frames": 455,
+        "final_reference_valid": false,
+        "full_reference_valid": false,
+        "self_poses": 0,
+        "self_paths": 0,
+        "robot_paths": 0,
+        "grasp_peak_mm": 0.0,
+        "repeatability": [
+          {
+            "first_different": null,
+            "max_mm": 0.0,
+            "final_rmse_mm": 0.0
+          },
+          {
+            "first_different": null,
+            "max_mm": 0.0,
+            "final_rmse_mm": 0.0
+          }
+        ],
+        "jitter_acceleration_rms_m_s2": 4.065788203202284,
+        "metric_note": "Full-rollout RMSE is relative to VBD; only audited_rmse_mm excludes unconverged/contact-invalid reference frames. Acceleration RMS includes commanded motion."
+      },
+      "handoff-validation-00-01": {
+        "rollout_mm": 16.01769435444631,
+        "final_mm": 48.832384714249464,
+        "audited_rmse_mm": 13.400065852584436,
+        "audited_frames": 651,
+        "reference_frames": 676,
+        "final_reference_valid": false,
+        "full_reference_valid": false,
+        "self_poses": 0,
+        "self_paths": 0,
+        "robot_paths": 363,
+        "grasp_peak_mm": 0.0,
+        "repeatability": [
+          {
+            "first_different": null,
+            "max_mm": 0.0,
+            "final_rmse_mm": 0.0
+          },
+          {
+            "first_different": null,
+            "max_mm": 0.0,
+            "final_rmse_mm": 0.0
+          }
+        ],
+        "jitter_acceleration_rms_m_s2": 6.885881729457197,
+        "metric_note": "Full-rollout RMSE is relative to VBD; only audited_rmse_mm excludes unconverged/contact-invalid reference frames. Acceleration RMS includes commanded motion."
+      },
+      "sequential-fold-validation-00-01": {
+        "rollout_mm": 133.7209467172382,
+        "final_mm": 201.00170770167102,
+        "audited_rmse_mm": 10.540454912593283,
+        "audited_frames": 78,
+        "reference_frames": 776,
+        "final_reference_valid": false,
+        "full_reference_valid": false,
+        "self_poses": 430,
+        "self_paths": 430,
+        "robot_paths": 217,
+        "grasp_peak_mm": 0.0,
+        "repeatability": [
+          {
+            "first_different": null,
+            "max_mm": 0.0,
+            "final_rmse_mm": 0.0
+          },
+          {
+            "first_different": null,
+            "max_mm": 0.0,
+            "final_rmse_mm": 0.0
+          }
+        ],
+        "jitter_acceleration_rms_m_s2": 125.49120829076026,
+        "metric_note": "Full-rollout RMSE is relative to VBD; only audited_rmse_mm excludes unconverged/contact-invalid reference frames. Acceleration RMS includes commanded motion."
+      }
+    },
+    "regressions": [
+      "hang-release-validation-00-01: audited_rmse_mm 31.3075 -> 38.5153",
+      "handoff-validation-00-01: robot_paths 280 -> 363",
+      "handoff-validation-00-01: audited_rmse_mm 13.1038 -> 13.4001",
+      "sequential-fold-validation-00-01: robot_paths 204 -> 217"
+    ],
+    "adopted": false
+  },
+  "training_summary_at_250": {
+    "motions_seen": 55,
+    "maximum_loss": 491.2872933447361,
+    "garments_seen": 15,
+    "generated_windows": 500,
+    "physical_steps": 4500,
+    "mean_loss": 9.177254775770008,
+    "p95_loss": 35.299079827964306,
+    "original_windows": 500,
+    "updates": 250,
+    "median_loss": 1.074449099600315
+  },
+  "note": "Quality diagnostics do not stop training. RMSE uses valid independent VBD frames; acceleration RMS includes commanded motion. p95 latency was not measured in this recovery run."
+}

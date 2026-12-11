@@ -20,8 +20,29 @@ import line_v017_common as common
 import train_line_v017 as previous
 from train_line_v014c import differentiable_window, save_pt
 from nedo_compact import load_optimizer
+from line_validation_assets import prepare_validation_references
 
 VERSION = 'v0.17B'
+
+
+def validate_checkpoint(step, stage, counts):
+    """Resume missed validation without changing the next training RNG state."""
+    checkpoint = OUTPUT/f'step-{step:06d}.pt'
+    decision = OUTPUT/'validation'/f'decision-{step:06d}.json'
+    if decision.is_file():
+        result = json.loads(decision.read_text())
+        expected = json.loads((OUTPUT/'references/manifest.json').read_text())['config']['selection']
+        if result['checkpoint_sha256'] != digest(checkpoint) or set(result['cases']) != set(expected):
+            raise ValueError('Saved validation does not match its checkpoint or held-out scenes')
+    else:
+        cpu_rng, cuda_rng = torch.get_rng_state(), torch.cuda.get_rng_state_all()
+        try:
+            result = previous.validation(checkpoint, step)
+        finally:
+            torch.set_rng_state(cpu_rng);torch.cuda.set_rng_state_all(cuda_rng)
+    if step == sum(item['updates'] for item in STAGES if item['id'] <= stage):
+        previous.stage_decision(stage, step, result, counts)
+    return result
 
 
 def main():
@@ -86,9 +107,9 @@ def main():
         raise ValueError('Run configuration changed; keep checkpoints separate')
     atomic(config_path, config)
     status(stage_gate_policy='diagnostic_only', version=VERSION, error=None)
-    (OUTPUT/'references').mkdir(exist_ok=True)
-    refs = json.loads((PRIOR/'references/manifest.json').read_text())
-    atomic(OUTPUT/'references/manifest.json', refs)
+    references = prepare_validation_references(OUTPUT, PRIOR)
+    atomic(OUTPUT/'references/manifest.json', references.pop('manifest'))
+    atomic(OUTPUT/'validation-assets.json', references)
     (OUTPUT/'validation/baseline').mkdir(parents=True,exist_ok=True)
     copy2(PRIOR/'validation/baseline/summary.json',OUTPUT/'validation/baseline/summary.json')
     base = torch.load(PRIOR/'initial.pt', map_location='cpu', weights_only=True) | {
@@ -116,6 +137,8 @@ def main():
                 if json.loads(line)['step'] <= step: valid.append(line)
             except ValueError: pass
         pending=log.with_suffix('.tmp');pending.write_text(''.join(x+'\n' for x in valid));pending.replace(log)
+    if step and step % config['validation_interval'] == 0:
+        validate_checkpoint(step, saved['stage'], counts)
     public = PublicEpisodes(model)
     cache = previous.EpisodeCache(model, LOCAL)
     for stage in STAGES:
@@ -214,8 +237,7 @@ def main():
                 save_pt(OUTPUT/f'step-{step:06d}.pt',base|{'network':model.state_dict(),'training_steps':step,'stage':sid})
             if step%250==0 or local==stage['updates']:
                 cache.items.clear();gc.collect();torch.cuda.empty_cache()
-                result=previous.validation(OUTPUT/f'step-{step:06d}.pt',step)
-                if local==stage['updates']:previous.stage_decision(sid,step,result,counts)
+                validate_checkpoint(step,sid,counts)
             if args.stop_after and step>=args.stop_after:
                 status(phase='preparing',message=f'{step}업데이트 복구 검사 지점 · 체크포인트 보존');return
     status(phase='complete',message='통합 3단계 학습 완료 · 최종 채택은 별도 평가')
