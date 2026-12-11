@@ -17,7 +17,7 @@ import torch
 import warp
 
 from build_line_v017_data import load_synthetic
-from line_v017_common import DATA, OUTPUT, PRIOR, STAGES, atomic, status
+from line_v017_common import DATA, OUTPUT, PRIOR, STAGES, STAGE_GATE, atomic, status, training_config
 from nedo_compact import load_optimizer
 from nedo.state import History
 from train_line_refinement import evaluate, gate
@@ -92,7 +92,8 @@ def stage_decision(sid,step,result,counts):
         if sid>=2 and case['self_paths']>baseline[name]['self_paths']:reasons.append(name+': self path regression')
     if sid>=2 and not counts['self_active'].get(str(sid),0):reasons.append('No active self-contact training')
     decision={'stage':sid,'step':step,'passed':not reasons,'reasons':reasons,
-              'note':'Stage advancement only; final adoption is stricter'}
+              'continue_training':True,'policy':'diagnostic_only',
+              'note':'Quality diagnostics do not stop the curriculum; final adoption is separate'}
     atomic(OUTPUT/f'stage-{sid}-gate.json',decision)
     return decision
 
@@ -142,12 +143,11 @@ def main():
         'weight_decay':1e-6,'gradient_clip':.5,'losses':LOSSES,'validation_interval':250,
         'gpu':torch.cuda.get_device_name(),'torch':str(torch.__version__),'warp':warp.__version__,
         'robot_response':'candidate-midpoint','shape_targets':'Audited independent VBD frames only',
-        'stage_gate':'Finite rollouts/grip; <=10% scene RMSE regression; stage 2 self paths nonregressing',
+        'stage_gate':STAGE_GATE,
         'joint_robot_fraction':.5,'data_note':'9 existing robot sources + 18 procedural initial-contact episodes'}
-    old=json.loads((OUTPUT/'config.json').read_text())
-    config=json.loads(json.dumps(config))
-    if old.get('data_sha256') and old!=config:raise ValueError('Training protocol changed; do not mix checkpoints')
-    atomic(OUTPUT/'config.json',config)
+    config=training_config(OUTPUT/'config.json',config)
+    status(stage_gate_policy='diagnostic_only',error=None,
+           message='중간 성능 회귀는 기록하며 총 4,000업데이트 진행 · 수치·데이터 유효성 검사 유지')
     references=OUTPUT/'references';references.mkdir(exist_ok=True)
     reference_meta=json.loads((PRIOR/'references/manifest.json').read_text())
     for name in reference_meta['config']['selection']:
@@ -194,12 +194,12 @@ def main():
                 stage_decision(sid,end_step,result,counts)
             decision=json.loads(gate_path.read_text())
             if not decision['passed']:
-                status(phase='gate_failed',message='저장된 단계 진입 기준 미달 · 검토 필요');return
+                status(message=f'Stage {sid}의 기존 성능 악화 기록을 보존하고 다음 단계로 진행')
             continue
         if sid>1:
             gate_path=OUTPUT/f'stage-{sid-1}-gate.json'
-            if not gate_path.is_file() or not json.loads(gate_path.read_text())['passed']:
-                status(phase='gate_failed',message=f'Stage {sid-1} 검증을 먼저 통과해야 합니다.');return
+            if not gate_path.is_file():
+                raise RuntimeError(f'Stage {sid-1} validation record is missing')
         for group in optimizer.param_groups:group['lr']=config['learning_rates'][sid-1]
         for local in range(start+1,stage['updates']+1):
             begin=perf_counter();step+=1;optimizer.zero_grad(set_to_none=True)
@@ -273,7 +273,7 @@ def main():
                 if local==stage['updates']:
                     decision=stage_decision(sid,step,result,counts)
                     if not decision['passed']:
-                        status(phase='gate_failed',message='단계 검증 기준 미달 · '+ '; '.join(decision['reasons']));return
+                        status(message='중간 검증 회귀 기록 · 학습 계속 · '+ '; '.join(decision['reasons']))
             if args.stop_after and step>=args.stop_after:
                 status(phase='preparing',message=f'진단 실행 {step}회 저장 · 동일 설정으로 재개 가능');return
     status(phase='complete',message='3단계 학습 완료 · 최종 보류·속도·반복 평가 전 미채택')

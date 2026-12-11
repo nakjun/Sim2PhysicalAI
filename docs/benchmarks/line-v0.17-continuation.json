@@ -1,0 +1,494 @@
+{
+  "captured_at": "2026-12-11T11:55:12.142773+00:00",
+  "version": "v0.17",
+  "adopted": false,
+  "protocol_changes": [
+    {
+      "field": "stage_gate",
+      "from": "Finite rollouts/grip; <=10% scene RMSE regression; stage 2 self paths nonregressing",
+      "to": "Diagnostic only; continue all 4000 updates despite intermediate quality regression",
+      "reason": "User requested continuation through all three stages after the 500-update stop",
+      "effective_after_update": 500,
+      "updated": "2026-12-11T11:54:13.557994+00:00"
+    }
+  ],
+  "previous_stage_decision": {
+    "stage": 1,
+    "step": 500,
+    "passed": false,
+    "reasons": [
+      "handoff-validation-00-01: RMSE regression >10%"
+    ],
+    "note": "Stage advancement only; final adoption is stricter"
+  },
+  "validation_at_500": {
+    "step": 500,
+    "checkpoint_sha256": "dd864d9aede0cd5e19ff8e19c37e391df178e4f6e747a05b52626687110c03af",
+    "cases": {
+      "hang-release-validation-00-01": {
+        "rollout_mm": 32.94593456740127,
+        "final_mm": 42.37177541300679,
+        "audited_rmse_mm": 28.159280400519023,
+        "audited_frames": 270,
+        "reference_frames": 455,
+        "final_reference_valid": false,
+        "full_reference_valid": false,
+        "self_poses": 0,
+        "self_paths": 0,
+        "robot_paths": 2,
+        "grasp_peak_mm": 0.0,
+        "repeatability": [
+          {
+            "first_different": null,
+            "max_mm": 0.0,
+            "final_rmse_mm": 0.0
+          },
+          {
+            "first_different": null,
+            "max_mm": 0.0,
+            "final_rmse_mm": 0.0
+          }
+        ],
+        "jitter_acceleration_rms_m_s2": 4.326045133633957,
+        "metric_note": "Full-rollout RMSE is relative to VBD; only audited_rmse_mm excludes unconverged/contact-invalid reference frames. Acceleration RMS includes commanded motion."
+      },
+      "handoff-validation-00-01": {
+        "rollout_mm": 18.190518959564546,
+        "final_mm": 62.59390257740395,
+        "audited_rmse_mm": 14.415400285258748,
+        "audited_frames": 651,
+        "reference_frames": 676,
+        "final_reference_valid": false,
+        "full_reference_valid": false,
+        "self_poses": 0,
+        "self_paths": 0,
+        "robot_paths": 390,
+        "grasp_peak_mm": 0.0,
+        "repeatability": [
+          {
+            "first_different": null,
+            "max_mm": 0.0,
+            "final_rmse_mm": 0.0
+          },
+          {
+            "first_different": null,
+            "max_mm": 0.0,
+            "final_rmse_mm": 0.0
+          }
+        ],
+        "jitter_acceleration_rms_m_s2": 6.946212836925588,
+        "metric_note": "Full-rollout RMSE is relative to VBD; only audited_rmse_mm excludes unconverged/contact-invalid reference frames. Acceleration RMS includes commanded motion."
+      },
+      "sequential-fold-validation-00-01": {
+        "rollout_mm": 128.00405565925502,
+        "final_mm": 164.36454575331476,
+        "audited_rmse_mm": 10.15463060582317,
+        "audited_frames": 78,
+        "reference_frames": 776,
+        "final_reference_valid": false,
+        "full_reference_valid": false,
+        "self_poses": 430,
+        "self_paths": 430,
+        "robot_paths": 44,
+        "grasp_peak_mm": 0.0,
+        "repeatability": [
+          {
+            "first_different": null,
+            "max_mm": 0.0,
+            "final_rmse_mm": 0.0
+          },
+          {
+            "first_different": null,
+            "max_mm": 0.0,
+            "final_rmse_mm": 0.0
+          }
+        ],
+        "jitter_acceleration_rms_m_s2": 123.87033560977368,
+        "metric_note": "Full-rollout RMSE is relative to VBD; only audited_rmse_mm excludes unconverged/contact-invalid reference frames. Acceleration RMS includes commanded motion."
+      }
+    },
+    "regressions": [
+      "handoff-validation-00-01: robot_paths 280 -> 390",
+      "handoff-validation-00-01: audited_rmse_mm 13.1038 -> 14.4154"
+    ],
+    "adopted": false
+  },
+  "resume_source_sha256": "49142506d054f1f2251ebb7fdc7596b43700b1cde03e5bab90d06073ba50f7e6",
+  "configuration": {
+    "version": "v0.17",
+    "stages": [
+      {
+        "id": 1,
+        "name": "일반 천 운동",
+        "updates": 500,
+        "horizon": 8,
+        "mix": [
+          1.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "id": 2,
+        "name": "자기접촉 + 일반 운동",
+        "updates": 1500,
+        "horizon": 16,
+        "mix": [
+          0.3,
+          0.7,
+          0.0
+        ]
+      },
+      {
+        "id": 3,
+        "name": "로봇·외부 접촉 + 자기접촉",
+        "updates": 2000,
+        "horizon": 32,
+        "mix": [
+          0.2,
+          0.3,
+          0.5
+        ]
+      }
+    ],
+    "parameters": 29142,
+    "calls_per_step": 5,
+    "teacher_distillation": false,
+    "source_sha256": "56da2b4f068a9059cf875c26ed00c7df5b0d9c2d00e4d346f6d8c9d56a1a30e2",
+    "data_sha256": "bb375142d51c3afa0a96b2cefb27e54dbb375016754daae5679f696975be7f73",
+    "training": 27,
+    "validation": 6,
+    "seed": 17017,
+    "accumulate": 4,
+    "learning_rates": [
+      3e-07,
+      1e-06,
+      3e-07
+    ],
+    "weight_decay": 1e-06,
+    "gradient_clip": 0.5,
+    "losses": {
+      "position_weight": 0.02,
+      "contact_weights": [
+        0.2,
+        0.12
+      ],
+      "self_proposal_weight": 0.03,
+      "robot_proposal_weight": 0.02,
+      "mask_inactive_contacts": true,
+      "isolate_contact_queries": true
+    },
+    "validation_interval": 250,
+    "gpu": "NVIDIA GeForce RTX 3070 Laptop GPU",
+    "torch": "2.14.1+cu126",
+    "warp": "1.18.0",
+    "robot_response": "candidate-midpoint",
+    "shape_targets": "Audited independent VBD frames only",
+    "stage_gate": "Diagnostic only; continue all 4000 updates despite intermediate quality regression",
+    "joint_robot_fraction": 0.5,
+    "data_note": "9 existing robot sources + 18 procedural initial-contact episodes"
+  },
+  "observed_status": {
+    "stage": 2,
+    "step": 506,
+    "phase": "training",
+    "stage_completed": {
+      "1": 500,
+      "2": 6
+    },
+    "activity": [
+      "Stage 2 3/1500 · 평균 loss 0.385992 · 복구 저장 완료",
+      "자기접촉 + 일반 운동 · 16스텝 전개 · 5회 호출 고정",
+      "Stage 2 4/1500 · 평균 loss 0.386807 · 복구 저장 완료",
+      "자기접촉 + 일반 운동 · 16스텝 전개 · 5회 호출 고정",
+      "Stage 2 5/1500 · 평균 loss 0.484508 · 복구 저장 완료",
+      "자기접촉 + 일반 운동 · 16스텝 전개 · 5회 호출 고정",
+      "Stage 2 6/1500 · 평균 loss 0.464981 · 복구 저장 완료",
+      "자기접촉 + 일반 운동 · 16스텝 전개 · 5회 호출 고정"
+    ],
+    "updated": "2026-12-11T11:55:10.035527+00:00",
+    "error": null,
+    "stage_step": 6,
+    "checkpoint": 506,
+    "windows": 2024,
+    "physics_steps": 16384,
+    "seen_episodes": 12,
+    "sampler_counts": {
+      "general": 2008,
+      "self": 16
+    },
+    "stage_gate_policy": "diagnostic_only"
+  },
+  "resumed_updates": [
+    {
+      "step": 501,
+      "stage": 2,
+      "stage_step": 1,
+      "variant": "stage-2",
+      "loss": 0.2445711102336645,
+      "stage_loss_sum": 0.2445711102336645,
+      "cumulative_loss": 135.4438433945179,
+      "gradient_norm": 381.85107421875,
+      "self_active_fraction": 0.75,
+      "robot_active_fraction": 0.25,
+      "horizon": 16,
+      "windows": [
+        {
+          "episode": "hang-release-train-03-06",
+          "start": 160,
+          "kind": "self",
+          "loss": 0.2563939690589905,
+          "physical_peak": 0.12752041220664978,
+          "terms": [
+            0.12282232940196991,
+            0.6617040634155273,
+            0.003500031540170312,
+            9.98021823761519e-06,
+            0.03230593726038933
+          ],
+          "self_active": true,
+          "self_candidates": 15484,
+          "robot_active": true,
+          "shape_frames": 0
+        },
+        {
+          "episode": "hang-release-train-02-04",
+          "start": 448,
+          "kind": "self",
+          "loss": 0.13860267400741577,
+          "physical_peak": 0.13990558683872223,
+          "terms": [
+            0.13804218173027039,
+            0.0,
+            0.0005192187381908298,
+            0.00026015620096586645,
+            0.01783996820449829
+          ],
+          "self_active": true,
+          "self_candidates": 35999,
+          "robot_active": false,
+          "shape_frames": 0
+        },
+        {
+          "episode": "handoff-train-02-04",
+          "start": 544,
+          "kind": "general",
+          "loss": 0.4742971956729889,
+          "physical_peak": 0.1753520518541336,
+          "terms": [
+            0.17285659909248352,
+            0.0,
+            0.0,
+            0.0003659507492557168,
+            0.018509773537516594
+          ],
+          "self_active": false,
+          "self_candidates": 26317,
+          "robot_active": false,
+          "shape_frames": 16
+        },
+        {
+          "episode": "handoff-train-03-06",
+          "start": 0,
+          "kind": "self",
+          "loss": 0.10899060219526291,
+          "physical_peak": 0.11043284088373184,
+          "terms": [
+            0.10414072871208191,
+            0.0,
+            0.0036225845105946064,
+            3.1276533718482824e-07,
+            0.05515535548329353
+          ],
+          "self_active": true,
+          "self_candidates": 11085,
+          "robot_active": false,
+          "shape_frames": 9
+        }
+      ],
+      "rejected": 0,
+      "seconds": 15.249217789,
+      "calls_per_step": 5
+    },
+    {
+      "step": 502,
+      "stage": 2,
+      "stage_step": 2,
+      "variant": "stage-2",
+      "loss": 0.326990969479084,
+      "stage_loss_sum": 0.5715620797127485,
+      "cumulative_loss": 135.77083436399698,
+      "gradient_norm": 408.60772705078125,
+      "self_active_fraction": 0.625,
+      "robot_active_fraction": 0.125,
+      "horizon": 16,
+      "windows": [
+        {
+          "episode": "handoff-train-03-06",
+          "start": 0,
+          "kind": "self",
+          "loss": 0.10896425694227219,
+          "physical_peak": 0.11043696105480194,
+          "terms": [
+            0.1041453406214714,
+            0.0,
+            0.00361873721703887,
+            8.33670839028855e-08,
+            0.05446511507034302
+          ],
+          "self_active": true,
+          "self_candidates": 11085,
+          "robot_active": false,
+          "shape_frames": 9
+        },
+        {
+          "episode": "handoff-train-02-04",
+          "start": 568,
+          "kind": "general",
+          "loss": 0.8565606474876404,
+          "physical_peak": 0.16897572576999664,
+          "terms": [
+            0.16640734672546387,
+            0.0,
+            0.0,
+            0.0008379570208489895,
+            0.013066060841083527
+          ],
+          "self_active": false,
+          "self_candidates": 26142,
+          "robot_active": false,
+          "shape_frames": 16
+        },
+        {
+          "episode": "sequential-fold-train-03-06",
+          "start": 80,
+          "kind": "self",
+          "loss": 0.07938877493143082,
+          "physical_peak": 0.07894355058670044,
+          "terms": [
+            0.07832925021648407,
+            0.0,
+            0.0,
+            4.766003257827833e-05,
+            0.04199961572885513
+          ],
+          "self_active": false,
+          "self_candidates": 29155,
+          "robot_active": false,
+          "shape_frames": 0
+        },
+        {
+          "episode": "hang-release-train-03-06",
+          "start": 32,
+          "kind": "general",
+          "loss": 0.2630501985549927,
+          "physical_peak": 0.06111128628253937,
+          "terms": [
+            0.05988241732120514,
+            0.0,
+            0.00035881437361240387,
+            0.00023856665939092636,
+            0.028787750750780106
+          ],
+          "self_active": true,
+          "self_candidates": 14838,
+          "robot_active": false,
+          "shape_frames": 16
+        }
+      ],
+      "rejected": 0,
+      "seconds": 9.842462624000003,
+      "calls_per_step": 5
+    },
+    {
+      "step": 503,
+      "stage": 2,
+      "stage_step": 3,
+      "variant": "stage-2",
+      "loss": 0.5864125713706017,
+      "stage_loss_sum": 1.1579746510833502,
+      "cumulative_loss": 136.35724693536758,
+      "gradient_norm": 235.73817443847656,
+      "self_active_fraction": 0.75,
+      "robot_active_fraction": 0.16666666666666666,
+      "horizon": 16,
+      "windows": [
+        {
+          "episode": "handoff-train-03-06",
+          "start": 0,
+          "kind": "self",
+          "loss": 0.10912048816680908,
+          "physical_peak": 0.11044120043516159,
+          "terms": [
+            0.1042850911617279,
+            0.0,
+            0.0036140535958111286,
+            1.2587723574597476e-07,
+            0.05445496737957001
+          ],
+          "self_active": true,
+          "self_candidates": 11085,
+          "robot_active": false,
+          "shape_frames": 9
+        },
+        {
+          "episode": "hang-release-train-03-06",
+          "start": 168,
+          "kind": "self",
+          "loss": 0.1938553750514984,
+          "physical_peak": 0.13135522603988647,
+          "terms": [
+            0.1277625411748886,
+            0.3235324025154114,
+            0.004419699311256409,
+            1.1528651810976953e-07,
+            0.034073397517204285
+          ],
+          "self_active": true,
+          "self_candidates": 15698,
+          "robot_active": true,
+          "shape_frames": 0
+        },
+        {
+          "episode": "self-fold-13-1",
+          "start": 0,
+          "kind": "self",
+          "loss": 0.6626882553100586,
+          "physical_peak": 0.6794470548629761,
+          "terms": [
+            0.6592274308204651,
+            0.0,
+            0.0,
+            3.1485315048485063e-06,
+            0.1382727324962616
+          ],
+          "self_active": true,
+          "self_candidates": 14926,
+          "robot_active": false,
+          "shape_frames": 0
+        },
+        {
+          "episode": "self-fold-9-1",
+          "start": 0,
+          "kind": "self",
+          "loss": 1.3799861669540405,
+          "physical_peak": 1.4041616916656494,
+          "terms": [
+            1.3775475025177002,
+            0.0,
+            0.0,
+            0.0,
+            0.0974382609128952
+          ],
+          "self_active": true,
+          "self_candidates": 2106,
+          "robot_active": false,
+          "shape_frames": 0
+        }
+      ],
+      "rejected": 0,
+      "seconds": 7.227419902999998,
+      "calls_per_step": 5
+    }
+  ]
+}

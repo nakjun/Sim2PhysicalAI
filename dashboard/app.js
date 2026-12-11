@@ -150,6 +150,9 @@ function showRun(data) {
   byId("curriculum-panel").hidden = !data.curriculum;
   if (data.curriculum) {
     const curriculum = data.curriculum;
+    byId("curriculum-policy").textContent = curriculum.status.stage_gate_policy === "diagnostic_only"
+      ? "총 4,000업데이트 · 중간 RMSE·충돌 악화는 기록하며 계속 학습 · 최종 채택은 별도 평가"
+      : "단계별 검증 정책 확인 중";
     byId("curriculum-stages").replaceChildren(...curriculum.stages.map(stage => {
       const box = make("div", undefined, "stage");
       const top = make("div", undefined, "stage-top");
