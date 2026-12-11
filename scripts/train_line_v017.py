@@ -30,8 +30,8 @@ LOSSES={'position_weight':.02,'contact_weights':(.20,.12),'self_proposal_weight'
 
 
 class EpisodeCache:
-    def __init__(self,model):
-        self.model=model;self.items=OrderedDict()
+    def __init__(self,model,data_folder=None):
+        self.model=model;self.items=OrderedDict();self.data_folder=data_folder or OUTPUT/'data'
 
     def get(self,row):
         key=row['name']
@@ -41,11 +41,11 @@ class EpisodeCache:
         if len(self.items)>=2:
             self.items.popitem(last=False);gc.collect()
         if row['kind']=='synthetic':
-            episode=load_synthetic(OUTPUT/'data'/f'{key}.npz',self.model)
+            episode=load_synthetic(self.data_folder/f'{key}.npz',self.model)
             result=episode,None,None
         else:
             sim,cloth,_=load_episode(DATA,row['source'],self.model)
-            saved=torch.load(OUTPUT/'data'/f'{key}.pt',map_location='cpu',weights_only=True)
+            saved=torch.load(self.data_folder/f'{key}.pt',map_location='cpu',weights_only=True)
             states={k:(p.cuda(),v.cuda(),History(*(t.cuda() for t in h))) for k,(p,v,h) in saved['state'].items()}
             episode=TrainingEpisode(sim,cloth,states,np.asarray(saved['events']),np.asarray(saved['contacts']))
             with np.load(PRIOR/'references'/f'{key}.npz') as f:

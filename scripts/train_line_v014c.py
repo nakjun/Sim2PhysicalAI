@@ -204,7 +204,7 @@ def differentiable_window(episode, model, start, horizon, with_contacts, perturb
                           targets=None, position_weight=0., roll_in_steps=32, contact_weights=(.20, .12),
                           robot_proposal_weight=0., target_valid=None, self_proposal_weight=0.,
                           mask_inactive_contacts=False, contact_metrics=None, self_contact_objectives=None,
-                          isolate_contact_queries=False):
+                          isolate_contact_queries=False, activation_checkpointing=False):
     from nedo.state import History, State
     from nedo_compact import lift_step_scale
     from math import log
@@ -258,7 +258,12 @@ def differentiable_window(episode, model, start, horizon, with_contacts, perturb
                 inputs = {"gradient": gradient[None], "graph": solver.graph}
                 if hasattr(model, "contact_encoder"):
                     inputs["robot_features"] = solver.contact_features(state, candidate.detach())
-            step, proposal = model(**(inputs | {"history": history, "pinned": fixed.clone()}))
+            network_inputs = inputs | {"history": history, "pinned": fixed.clone()}
+            if activation_checkpointing:
+                from torch.utils.checkpoint import checkpoint
+                step, proposal = checkpoint(model, use_reentrant=False, **network_inputs)
+            else:
+                step, proposal = model(**network_inputs)
             if minimum_scale is not None and getattr(model, "joint_contact", False):
                 step, proposal = lift_step_scale(step, proposal, minimum_scale)
             scale = proposal.log_scale.clamp_max(solver.max_log_scale)

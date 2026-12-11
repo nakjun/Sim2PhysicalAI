@@ -317,7 +317,7 @@ def gripper_targets(rest, grip, pinned, time, duration, final_gap):
 
 
 def make_fold_problem(args, grip_vertex=None, *, surface=None, network=None, body_faces=None,
-                      body_surface_contacts=False, material_overrides=None):
+                      body_surface_contacts=False, material_overrides=None, physics_overrides=None):
     if args.device == "cpu" and "nedo" not in sys.modules:
         configure_cpu()
     elif args.device == "cuda" and not torch.cuda.is_available():
@@ -351,7 +351,7 @@ def make_fold_problem(args, grip_vertex=None, *, surface=None, network=None, bod
     model_rest, model_faces, model_pins = rest.to(device), faces.to(device), pinned.to(device)
     config = SolverConfig(iterations=args.iterations, dat=getattr(args, "dat", True), cuda_graph=False, filter_rings=1,
                           initialization="inertial", query_radius=0.025, reuse_contacts=False)
-    physics = PhysicsConfig(cloth_contact_radius=0.003, damping_rate=4.0)
+    physics = PhysicsConfig(**({'cloth_contact_radius': .003, 'damping_rate': 4.0} | (physics_overrides or {})))
     material = Material(**({"tri_ke": 20., "tri_ka": 40., "edge_ke": .002, "friction": .45} |
                            (material_overrides or {})))
     model = ModelBuilder(model_rest, model_faces, pinned=model_pins).build(material, physics, filter_rings=1)

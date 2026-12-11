@@ -150,6 +150,7 @@ function showRun(data) {
   byId("curriculum-panel").hidden = !data.curriculum;
   if (data.curriculum) {
     const curriculum = data.curriculum;
+    byId("curriculum-title").textContent = `${data.version} · 3단계 누적 학습`;
     byId("curriculum-policy").textContent = curriculum.status.stage_gate_policy === "diagnostic_only"
       ? "총 4,000업데이트 · 중간 RMSE·충돌 악화는 기록하며 계속 학습 · 최종 채택은 별도 평가"
       : "단계별 검증 정책 확인 중";
@@ -168,6 +169,21 @@ function showRun(data) {
       "총 유효 학습 창": curriculum.status.windows, "총 미분 물리 스텝": curriculum.status.physics_steps,
       "실제 사용한 에피소드": curriculum.status.seen_episodes,
       "접촉 검사": curriculum.preflight?.passed ? "통과" : "진행 중"};
+    if (curriculum.coverage?.counts?.public_garments) {
+      const seen = curriculum.status.data_coverage || {};
+      delete metrics["로봇 접촉 활성 창 비율"];
+      Object.assign(metrics, {
+        "외부 접촉 활성 창 비율 (인체 포함)": latest.robot_active_fraction,
+        "원본/자체 창 비율": "매 업데이트 2개 / 2개 (50% / 50%)",
+        "원본 / 자체 창 길이": `${latest.windows?.find(w => w.kind === "public")?.horizon ?? "—"} / ${latest.horizon ?? "—"} 물리 스텝`,
+        "원본 의복 실제 사용": `${seen.garments || 0} / ${curriculum.coverage.counts.public_garments}`,
+        "원본 동작 실제 사용": `${seen.motions || 0} / ${curriculum.coverage.counts.public_motions}`,
+        "자체 원천 실제 사용": `${seen.local_sources || 0} / 27`,
+        "원본 / 자체 유효 창": `${seen.public_windows || 0} / ${seen.local_windows || 0}`,
+        "원본 동작 수 확인": "문서 56개 / 공개 파일 55개 · 공개 파일 전부 포함",
+        "원본 창 제외 수": seen.public_rejected || 0,
+      });
+    }
     byId("curriculum-metrics").replaceChildren(...Object.entries(metrics).map(([key, value]) => {
       const row = make("tr"); row.append(make("td", key), make("td", typeof value === "number" ? fmt(value, 5) : value ?? "—")); return row;
     }));

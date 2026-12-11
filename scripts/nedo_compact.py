@@ -112,7 +112,7 @@ class CapturedUpdate:
 class IterativeCloth:
     def __init__(self, rest, faces, targets, masks, *, initial_network=None, commit_frames=None, active_grasps=None,
                  settle_frames=None, enable_dat=True, body_motion=None, body_surface_contacts=False,
-                 material_overrides=None):
+                 material_overrides=None, physics_overrides=None):
         from nedo.state import Control
 
         rest = torch.as_tensor(rest, dtype=torch.float32)
@@ -129,7 +129,7 @@ class IterativeCloth:
         settings = SimpleNamespace(device="cuda", iterations=10, max_scale=0.0015, dat=enable_dat)
         self.solver, *_ = make_fold_problem(settings, surface=(rest, faces, initial_mask), network=initial_network,
                                             body_faces=body_faces, body_surface_contacts=body_surface_contacts,
-                                            material_overrides=material_overrides)
+                                            material_overrides=material_overrides, physics_overrides=physics_overrides)
         self.initial_network = self.solver.network
         self.native_update = self.solver.network_update
         self.native_detect = self.solver.detect
@@ -391,12 +391,12 @@ class FiveUpdateCloth(IterativeCloth):
     """Use five shared learned updates on each committed state."""
 
     def __init__(self, rest, faces, targets, masks, network, *, body_motion=None, body_surface_contacts=False, body_parts=None,
-                 material_overrides=None):
+                 material_overrides=None, physics_overrides=None):
         if getattr(network, "physical_iterations", None) != LEARNED_REFINEMENTS:
             raise ValueError("The student must have a five-update checkpoint")
         super().__init__(rest, faces, targets, masks, initial_network=network, enable_dat=False,
                          body_motion=body_motion, body_surface_contacts=body_surface_contacts,
-                         material_overrides=material_overrides)
+                         material_overrides=material_overrides, physics_overrides=physics_overrides)
         self.solver.start_from_committed = True
         if getattr(network, "deterministic_energy", False):
             from line_deterministic_energy import DeterministicClothEnergy

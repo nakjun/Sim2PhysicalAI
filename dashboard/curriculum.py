@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 import json
 
 
-def curriculum_state(run, read_json, tail):
+def curriculum_state(run, read_json, tail, version='v0.17'):
     config = read_json(run / "config.json") or {}
     status = read_json(run / "status.json") or {}
     stage = status.get("stage", 1)
@@ -22,18 +22,19 @@ def curriculum_state(run, read_json, tail):
     progress = [{**item, "completed": counts.get(str(item["id"]), 0)} for item in stages]
     phases = {"preparing": "데이터·접촉 gradient 검사 중", "training": "누적 커리큘럼 학습 중",
               "validation": "고정 장면 검증 중", "complete": "학습 완료 · 채택 평가 확인",
-              "error": "학습 중단 · 복구 체크포인트 보존", "gate_failed": "단계 진입 기준 미달 · 검토 필요"}
+              "error": "학습 중단 · 복구 체크포인트 보존", "superseded": "통합 데이터 학습으로 전환 · 기존 체크포인트 보존",
+              "gate_failed": "단계 진입 기준 미달 · 검토 필요"}
     heartbeat = read_json(run / "heartbeat.json") or {}
     timestamps = [x for x in (status.get("updated"), heartbeat.get("updated")) if x]
     updated = max(timestamps) if timestamps else None
     fresh = bool(updated and (datetime.now(timezone.utc) - datetime.fromisoformat(updated)).total_seconds() < 180)
     validation = read_json(run / "validation-latest.json") or {}
-    return {"version": "v0.17", "phase": f"{stage}/3단계 · {phases.get(status.get('phase'), '준비 중')}",
-            "errors": [status["error"]] if status.get("error") else [], "report": "/report?run=v0.17",
+    return {"version": version, "phase": f"{stage}/3단계 · {phases.get(status.get('phase'), '준비 중')}",
+            "errors": [status["error"]] if status.get("error") else [], "report": f"/report?run={version}",
             "log": status.get("activity", []), "scenes": [], "rmse": None, "refinement": None,
             "curriculum": {"stages": progress, "current": stage, "status": status,
                            "preflight": read_json(run / "preflight.json"), "validation": validation,
-                           "coverage": read_json(run / "data/manifest.json")},
+                           "coverage": read_json(run / "data/manifest.json"), "config": config},
             "robot": {"total": sum(item["updates"] for item in stages) or 1,
                       "latest": records[-1] if records else {"step": status.get("step", 0)},
                       "checkpoint": status.get("checkpoint"), "updated": updated, "fresh": fresh,
