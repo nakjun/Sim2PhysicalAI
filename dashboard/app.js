@@ -55,10 +55,10 @@ function officialProgress(data) {
   const backup = data.backup == null ? "" : ` · 이전 저장본 ${n.format(data.backup)}스텝`;
   const batch = data.latest?.accepted == null ? "" : ` · 최근 유효 학습 샘플 ${data.latest.accepted}/${data.batch_size}`;
   const scale = data.latest?.contact_scale == null ? "" : ` · 접촉 강성 배율 ${fmt(data.latest.contact_scale, 3)}`;
-  const displayedLoss = data.variant ? data.latest?.cumulative_loss : data.latest?.loss;
+  const displayedLoss = data.variant ? data.latest?.average_loss : data.latest?.loss;
   const loss = displayedLoss == null ? "—" : compactNumber.format(displayedLoss);
   const node = make("div", undefined, "stage official-stage");
-  node.append(top, progress, make("small", `${data.variant ? "누적 손실" : "최근 손실"} ${loss} · ${checkpoint}${backup}${batch}${scale}`));
+  node.append(top, progress, make("small", `${data.variant ? "전체 평균 손실" : "최근 손실"} ${loss} · ${checkpoint}${backup}${batch}${scale}`));
   if (data.recent) {
     const recent = data.recent;
     node.append(make("small", `최근 ${recent.count}개 중앙값 ${compactNumber.format(recent.median)} · p95 ${compactNumber.format(recent.p95)} · 학습 창 제외 ${recent.rejected}개`));
@@ -66,25 +66,28 @@ function officialProgress(data) {
   return node;
 }
 
-function plotLoss(history, cumulative = false) {
-  const points = history.map(point => ({step: point.step, loss: cumulative ? point.cumulative_loss : point.loss}))
+function plotLoss(history, average = false) {
+  const points = history.map(point => ({step: point.step, loss: average ? point.average_loss : point.loss}))
     .filter(point => Number.isFinite(point.loss));
   const chart = byId("chart");
   if (!points.length) return chart.replaceChildren(make("p", "첫 손실 기록 대기 중"));
   const ns = "http://www.w3.org/2000/svg";
   const svg = document.createElementNS(ns, "svg");
   const w = Math.max(240, chart.clientWidth);
-  const scale = value => Math.sign(value) * Math.log10(1 + Math.abs(value));
+  const scale = value => average ? value : Math.sign(value) * Math.log10(1 + Math.abs(value));
   const values = points.map(point => scale(point.loss));
-  const lo = Math.min(0, ...values);
-  const hi = Math.max(0, ...values);
+  const minimum = Math.min(...values);
+  const maximum = Math.max(...values);
+  const padding = Math.max((maximum - minimum) * .08, Math.abs(maximum) * .002, 1e-9);
+  const lo = average ? minimum - padding : Math.min(0, minimum);
+  const hi = average ? maximum + padding : Math.max(0, maximum);
   const first = points[0].step;
   const last = points.at(-1).step;
   const x = step => 57 + (w - 70) * (step - first) / Math.max(1, last - first);
   const y = value => 82 - (value - lo) * 66 / (hi - lo || 1);
   svg.setAttribute("viewBox", `0 0 ${w} 110`);
   svg.setAttribute("role", "img");
-  svg.setAttribute("aria-label", `${cumulative ? "누적" : "최근"} 학습 손실 추이, ${n.format(first)}~${n.format(last)}스텝`);
+  svg.setAttribute("aria-label", `${average ? "전체 평균" : "최근"} 학습 손실 추이, ${n.format(first)}~${n.format(last)}스텝`);
   const draw = (tag, attrs, content) => {
     const element = document.createElementNS(ns, tag);
     Object.entries(attrs).forEach(([key, value]) => element.setAttribute(key, value));
@@ -94,7 +97,7 @@ function plotLoss(history, cumulative = false) {
   for (const v of new Set([lo, (lo + hi) / 2, hi])) {
     draw("line", {x1: 57, x2: w - 13, y1: y(v), y2: y(v), class: "grid"});
     draw("text", {x: 48, y: y(v) + 4, "text-anchor": "end"},
-      axisNumber.format(Math.sign(v) * (10 ** Math.abs(v) - 1)));
+      axisNumber.format(average ? v : Math.sign(v) * (10 ** Math.abs(v) - 1)));
   }
   draw("polyline", {points: points.map((point, i) => `${x(point.step)},${y(values[i])}`).join(" ")});
   draw("circle", {cx: x(last), cy: y(values.at(-1)), r: 3});
@@ -172,9 +175,23 @@ function showRun(data) {
   byId("parameter-value").textContent = n.format(parameters);
   byId("parameter-detail").textContent = `NeDO 113,574개 대비 ${(100 * (1 - parameters / 113574)).toFixed(1)}% 감소`;
   byId("results").hidden = Boolean(official);
+  byId("rmse-results").hidden = !data.rmse;
+  if (data.rmse) {
+    byId("rmse-before").textContent = data.version === "v0.16" ? "v0.14C" : "v0.15A";
+    byId("rmse-line").textContent = data.version;
+    byId("rmse-final").textContent = `최종 ${data.version} / NeDO`;
+    byId("rmse-scenes").replaceChildren(...Object.entries(data.rmse).map(([name, row]) => {
+      const tr = make("tr");
+      const {before, line, nedo10} = row.methods;
+      const vals = [name, fmt(before?.rollout_mm, 2), fmt(line?.rollout_mm, 2), fmt(nedo10?.rollout_mm, 2),
+        `${fmt(line?.final_mm, 2)} / ${fmt(nedo10?.final_mm, 2)}`];
+      tr.append(...vals.map(value => make("td", value)));
+      return tr;
+    }));
+  }
   byId("progress-title").textContent = stream ? "학습 진행" : "학습과 검증";
-  byId("chart-title").textContent = robot ? "누적 학습 손실" : official ? "최근 학습 손실" : "검증 위험 경로";
-  byId("chart-context").textContent = robot ? "조건 시작부터 합산 · 최근 80개 기록" : official ? "최근 80개 기록 · 부호 로그 눈금" : "낮을수록 좋음 · IPC 0 mm";
+  byId("chart-title").textContent = robot ? "전체 평균 학습 손실" : official ? "최근 학습 손실" : "검증 위험 경로";
+  byId("chart-context").textContent = robot ? "실행 시작부터의 평균 · 최근 80개 기록 · 선형 눈금" : official ? "최근 80개 기록 · 부호 로그 눈금" : "낮을수록 좋음 · IPC 0 mm";
   byId("log").replaceChildren(...data.log.map(line => make("li", line)));
   if (official) {
     byId("stages").replaceChildren(officialProgress(official));
@@ -195,11 +212,14 @@ function showRun(data) {
     byId("counts").textContent = `속도 ${timed}/${total} · IPC ${audited}/${total} · GIF ${rendered}/${total}`;
   }
   byId("collision-heading").textContent = robot ? "위험 경로 천 / 로봇" : "교차 포즈 / 경로";
-  byId("motion-heading").textContent = robot ? "반복 위치 / 방향 편차" : "정착 RMS";
+  const extended = ["v0.15B", "v0.16"].includes(data.version);
+  byId("motion-heading").textContent = extended ? `최종 RMSE v0.14C → ${data.version} / 정착 RMS` : robot ? "반복 위치 / 방향 편차" : "정착 RMS";
   byId("scenes").replaceChildren(...data.scenes.map(scene => {
     const tr = make("tr");
-    const vals = [scene.name, fmt(scene.teacher, 2, " ms"), fmt(scene.student, 2, " ms"),
+    const name = scene.checkpoint == null ? scene.name : `${scene.name} · +${n.format(scene.checkpoint)}회`;
+    const vals = [name, fmt(scene.teacher, 2, " ms"), fmt(scene.student, 2, " ms"),
       scene.paths == null ? "—" : robot ? `${n.format(scene.paths)} / ${scene.robot_paths == null ? "—" : n.format(scene.robot_paths)}` : `${n.format(scene.poses)} / ${n.format(scene.paths)}`,
+      extended ? `${fmt(scene.previous_final_reference_rmse_mm, 2)} → ${fmt(scene.final_reference_rmse_mm, 2, " mm")} / ${fmt(scene.settling_mm, 3, " mm")}` :
       robot && scene.jitter != null ? `${fmt(scene.jitter, 2, " mm")} / ${fmt(scene.direction, 2, "°")}` : fmt(scene.jitter, 3, " mm")];
     for (const [idx, value] of vals.entries()) {
       const cell = make("td", value);
@@ -208,12 +228,19 @@ function showRun(data) {
     }
     const media = make("td");
     if (scene.video) {
-      const link = make("a", "보기 ↗");
+      const link = make("a", scene.previous_video ? `${data.version} ↗` : "보기 ↗");
       link.href = scene.video;
       link.target = "_blank";
       link.rel = "noopener";
       media.append(link);
     } else media.textContent = "—";
+    if (scene.previous_video) {
+      const previous = make("a", "v0.14C ↗");
+      previous.href = scene.previous_video;
+      previous.target = "_blank";
+      previous.rel = "noopener";
+      media.append(document.createTextNode(" · "), previous);
+    }
     tr.append(media);
     return tr;
   }));

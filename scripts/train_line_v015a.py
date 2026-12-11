@@ -16,7 +16,8 @@ from check_nedo_fold import ipc
 from nedo_compact import LEARNED_REFINEMENTS, ROOT, load_optimizer
 from robot_cloth_contact import audit_robot_contact, cross_collision_mesh
 from run_nedo_robot_four_layer import audit_reference
-from train_line_v014c import TrainingEpisode, atomic_json, configure_step, differentiable_window, load_episode, save_pt
+from train_line_v014c import (TrainingEpisode, atomic_json, configure_step, differentiable_window, load_episode, save_pt,
+                             trim_previous_log)
 from train_line_v014c_stability import stable_prefix
 from train_nedo_five import configure_optimizers
 from train_nedo_startup import capture_rollout
@@ -29,6 +30,8 @@ OUTPUT = ROOT / "outputs/line-v015a"
 DATA = ROOT / "outputs/line-v014c/stability/data-draped"
 NETWORK = {"width": 48, "depth": 1, "initial_scale": .0001}
 GROUPS = (("physics", 4, 128, 1e-4, 0.), ("contact", 8, 360, 4e-5, .06), ("swept", 12, None, 1e-5, .12))
+CONTINUATION_GROUPS = (("physics", 6, 256, 2e-5, 0.), ("contact", 8, 560, 1e-5, .08),
+                       ("swept", 12, None, 5e-6, .15))
 ACCUMULATION = 4
 PAIR_LIMIT = 6
 
@@ -58,6 +61,7 @@ class EpisodeWindows:
     near: np.ndarray
     events: dict
     labels: dict
+    free_flight_starts: np.ndarray
 
 
 def crossing_labels(mesh, start, end, broad, ccd, movable):
@@ -83,16 +87,18 @@ def crossing_labels(mesh, start, end, broad, ccd, movable):
 
 def first_crossings(positions, fixed, sim, robot, maximum_frame):
     rest, faces, edges = sim.rest, sim.faces, sim.edges
-    body = robot["body_positions"][:len(positions)]
-    body_faces = robot["body_faces"]
     own = ipc.CollisionMesh(rest, edges.astype(np.int32), faces.astype(np.int32))
-    cross, body_ids = cross_collision_mesh(ipc, rest, faces, edges, body[0], body_faces)
+    checks = [("self", own, None)]
+    if robot is not None:
+        body = robot["body_positions"][:len(positions)]
+        cross, body_ids = cross_collision_mesh(ipc, rest, faces, edges, body[0], robot["body_faces"])
+        checks.append(("robot", cross, body[:, body_ids]))
     broad = ipc.SweepAndPrune()
     ccd = ipc.TightInclusionCCD(max_iterations=10_000, conservative_rescaling=1.)
     events, labels = {}, {}
     dtype = sim.solver.model.rest.dtype
     device = sim.solver.model.rest.device
-    for name, mesh, bodies in (("self", own, None), ("robot", cross, body[:, body_ids])):
+    for name, mesh, bodies in checks:
         combined = positions if bodies is None else np.concatenate((positions, bodies), axis=1)
         combined = np.asarray(combined, dtype=np.float64)
         if ipc.has_intersections(mesh, combined[0], broad):
@@ -118,8 +124,8 @@ def first_crossings(positions, fixed, sim, robot, maximum_frame):
 
 
 @torch.no_grad()
-def prepare_windows(root, row, reference, horizon, limit, swept):
-    sim, cloth, collider = load_episode(root, row, reference)
+def prepare_windows(root, row, reference, horizon, limit, swept, *, prepared=None):
+    sim, cloth, collider = load_episode(root, row, reference) if prepared is None else prepared
     solver = sim.solver
     rest = solver.model.rest
     state = State(rest.clone(), torch.zeros_like(rest), history=reference.initial_history(rest[None]))
@@ -131,7 +137,7 @@ def prepare_windows(root, row, reference, horizon, limit, swept):
         solver.prepare(state, command)
         for _ in range(LEARNED_REFINEMENTS):
             solver.accept(state, solver.iterate(state, command, compute_energy=False))
-        if frame % 8 == 0:
+        if frame % 8 == 0 and state.body_contact is not None:
             contact = state.body_contact
             gap = ((state.candidate[:, None] - contact.collision_points) * contact.collision_normals).sum(-1)
             nearby.append((frame, gap.amin()))
@@ -148,18 +154,21 @@ def prepare_windows(root, row, reference, horizon, limit, swept):
     if swept and maximum_start >= 0:
         events, labels = first_crossings(torch.stack(positions).cpu().numpy(), sim.masks, sim, collider,
                                         maximum_start + horizon)
-    return EpisodeWindows(row, episode, maximum_start, np.r_[near, switches], events, labels)
+    free = ~sim.masks.any(axis=1)
+    eligible = np.flatnonzero(np.convolve(free, np.ones(horizon + 1, dtype=int), mode="valid") == horizon + 1)
+    free_flight_starts = eligible[eligible <= maximum_start]
+    return EpisodeWindows(row, episode, maximum_start, np.r_[near, switches], events, labels, free_flight_starts)
 
 
-def collect_pool(root, rows, model, reference_payload, stage, refresh_seed):
-    tag, horizon, cap, _, path_weight = GROUPS[stage]
+def collect_pool(root, rows, model, reference_payload, stage, refresh_seed, groups):
+    tag, horizon, cap, _, path_weight = groups[stage]
     reference = LearnedOptimizer(**NETWORK).cuda()
     reference.load_state_dict(reference_payload)
     reference.physical_iterations = LEARNED_REFINEMENTS
     reference.inertial_blend = model.inertial_blend
     rng = np.random.default_rng(refresh_seed)
     queues = []
-    for family in ((1, 2) if stage == 0 else (1, 2, 3)):
+    for family in ((1, 2) if stage == 0 and groups == GROUPS else (1, 2, 3)):
         options = [row for row in rows if row["stage"] == family and (stage != 0 or row["vertices"] <= 225)]
         queues.append(list(rng.permutation(options)))
     pool = []
@@ -275,37 +284,60 @@ def train(args):
     valid = [row for row in manifest["episodes"] if row["split"] == "validation"]
     validation = [next(row for row in valid if row["stage"] == step) for step in (1, 2, 3)]
     total = sum(args.updates)
-    configuration = {"version": "v0.15A", "initialization": "random", "seed": args.seed, "updates": args.updates,
+    continuation = args.initial_checkpoint
+    version = "v0.15B" if continuation else "v0.15A"
+    groups = CONTINUATION_GROUPS if continuation else GROUPS
+    configuration = {"version": version, "initialization": "LiNE v0.15A" if continuation else "random",
+                     "seed": args.seed, "updates": args.updates,
                      "dataset_sha256": sha256(source.read_bytes()).hexdigest(), "training": len(rows),
                      "validation": len(valid), "selection_episodes": [row["name"] for row in validation],
                      "teacher_checkpoints": 0, "teacher_position_targets": 0, "dat": False, "calls_per_step": 5,
-                     "stage_specs": [list(spec) for spec in GROUPS], "pool_refresh": args.refresh,
+                     "stage_specs": [list(spec) for spec in groups], "pool_refresh": args.refresh,
                      "accumulation": ACCUMULATION, "inertial_blend": .95}
+    if continuation:
+        configuration["initial_checkpoint_sha256"] = sha256(continuation.read_bytes()).hexdigest()
+    if args.free_flight_weight:
+        configuration["free_flight_weight"] = args.free_flight_weight
+        configuration["free_flight_start_after"] = sum(args.updates[:2])
     args.output.mkdir(parents=True, exist_ok=True)
     metadata_path = args.output / "config.json"
-    if metadata_path.is_file() and json.loads(metadata_path.read_text(encoding="utf-8")) != configuration:
-        raise ValueError("The existing output has a different training configuration")
-    atomic_json(metadata_path, configuration)
     resume = args.output / "resume.pt"
-    model = load_optimizer(resume) if resume.is_file() else LearnedOptimizer(**NETWORK).cuda()
+    state = torch.load(resume, map_location="cpu", weights_only=True) if resume.is_file() else {}
+    if metadata_path.is_file():
+        saved_config = json.loads(metadata_path.read_text(encoding="utf-8"))
+        if saved_config != configuration:
+            continuing_prefix = (args.free_flight_weight and state.get("step", 0) <= sum(args.updates[:2]) and
+                                 saved_config == {key: value for key, value in configuration.items()
+                                                  if not key.startswith("free_flight_")})
+            if not continuing_prefix:
+                raise ValueError("The existing output has a different training configuration")
+    atomic_json(metadata_path, configuration)
+    if continuation and not resume.is_file():
+        source_weights = torch.load(continuation, map_location="cpu", weights_only=True)
+        if (source_weights.get("version") != "v0.15A" or source_weights.get("dat") is not False
+                or source_weights.get("physical_iterations") != LEARNED_REFINEMENTS):
+            raise ValueError("v0.15B must start from a five-update, no-DAT LiNE v0.15A checkpoint")
+        del source_weights
+    initial = resume if resume.is_file() else continuation
+    model = load_optimizer(initial) if initial else LearnedOptimizer(**NETWORK).cuda()
     model.physical_iterations = LEARNED_REFINEMENTS
     model.inertial_blend = configuration["inertial_blend"]
     model.minimum_step_m = 0.
     optimizers, _, _ = configure_optimizers(model, energy_weight=1.)
-    state = torch.load(resume, map_location="cpu", weights_only=True) if resume.is_file() else {}
     if state:
         for optimizer, saved in zip(optimizers, state["optimizers"]):
             optimizer.load_state_dict(saved)
     else:
-        save_pt(args.output / "initial.pt", payload(model))
+        save_pt(args.output / "initial.pt", payload(model, version))
     step = state.get("step", 0)
+    trim_previous_log(args.output / "train.jsonl", "scratch", step)
     cumulative = state.get("cumulative_loss", 0.)
     for stage, updates in enumerate(args.updates):
         begin, end = sum(args.updates[:stage]), sum(args.updates[:stage + 1])
         validation_path = args.output / f"validation-{end:04d}.json"
         if step > end or (step == end and validation_path.is_file()):
             continue
-        name, horizon, _, rate, weight = GROUPS[stage]
+        name, horizon, _, rate, weight = groups[stage]
         for optimizer in optimizers:
             for group in optimizer.param_groups:
                 group["lr"] = rate
@@ -316,14 +348,16 @@ def train(args):
                 status(args.output, "training", total, step, f"{name} · 자체 롤아웃에서 학습 창 수집")
                 reference = (state["pool_weights"] if state.get("pool_block") == block else
                              {key: value.detach().cpu().clone() for key, value in model.state_dict().items()})
-                pool = collect_pool(args.data, rows, model, reference, stage, args.seed + block)
+                pool = collect_pool(args.data, rows, model, reference, stage, args.seed + block, groups)
                 state.update(pool_block=block, pool_weights=reference)
                 atomic_json(args.output / f"pool-{block:04d}.json", [{"episode": item.row["name"], "start_max": item.maximum_start,
                             "first_crossing_frames": item.events, "labeled_frames": sorted(item.labels)} for item in pool])
-            r = update_step(model, optimizers, pool, horizon, stage, weight, args.seed + update, args.output, update)
+            r = update_step(model, optimizers, pool, horizon, stage, weight, args.seed + update, args.output, update,
+                            free_flight_weight=args.free_flight_weight if stage == 2 else 0.)
             cumulative += r["loss"]
             step = update
-            state.update(payload(model), step=step, cumulative_loss=cumulative, optimizers=[opt.state_dict() for opt in optimizers])
+            state.update(payload(model, version), step=step, cumulative_loss=cumulative,
+                         optimizers=[opt.state_dict() for opt in optimizers])
             save_pt(resume, state)
             r.update(step=step, stage=name, horizon=horizon, variant="scratch", cumulative_loss=cumulative)
             with (args.output / "train.jsonl").open("a", encoding="utf-8") as stream:
@@ -333,7 +367,7 @@ def train(args):
         status(args.output, "validation", total, end, f"{name} · 보류한 검증 에피소드 재생")
         results = audit_validation(args.data, model, validation)
         score = validation_score(results)
-        save_pt(args.output / f"stage-{end:04d}.pt", payload(model))
+        save_pt(args.output / f"stage-{end:04d}.pt", payload(model, version))
         atomic_json(validation_path, {"stage": name, "step": end, "score": score, "cases": results})
     confirmed = [args.output / f"confirmation-{step:04d}.json" for step in np.cumsum(args.updates)]
     reports = [json.loads(path.read_text(encoding="utf-8")) for path in
@@ -341,33 +375,41 @@ def train(args):
     select_checkpoint(args.output, reports, total)
 
 
-def payload(model):
+def payload(model, version="v0.15A"):
     return {"network": model.state_dict(), "config": NETWORK, "physical_iterations": LEARNED_REFINEMENTS,
-            "inertial_blend": model.inertial_blend, "minimum_step_m": 0., "dat": False, "version": "v0.15A"}
+            "inertial_blend": model.inertial_blend, "minimum_step_m": 0., "dat": False, "version": version}
 
 
-def update_step(model, optimizers, pool, horizon, stage, weight, seed, output, step):
+def update_step(model, optimizers, pool, horizon, stage, weight, seed, output, step, *, free_flight_weight=0.):
     started = perf_counter()
     rng = np.random.default_rng(seed)
     for optimizer in optimizers:
         optimizer.zero_grad(set_to_none=True)
     accepted, rejected, visited = [], 0, set()
+    free_pool = [entry for entry in pool if len(entry.free_flight_starts)] if free_flight_weight else []
     for _ in range(ACCUMULATION * 6):
-        entry, start, kind = choose_window(pool, horizon, rng)
+        if not accepted and free_pool:
+            entry = free_pool[int(rng.integers(len(free_pool)))]
+            start, kind = int(rng.choice(entry.free_flight_starts)), "free_flight"
+        else:
+            entry, start, kind = choose_window(pool, horizon, rng)
         key = entry.row["name"], start
         if key in visited:
             continue
         visited.add(key)
         labels = {frame: (lambda path, group=group: torch.stack([item(path) for item in group]).mean())
                   for frame, group in entry.labels.items() if start < frame <= start + horizon}
-        loss, physical, _ = differentiable_window(entry.episode, model, start, horizon, stage > 0,
-                                                   path_objective=labels, path_weight=weight)
+        flight_frames = []
+        loss, physical, _ = differentiable_window(
+            entry.episode, model, start, horizon, stage > 0, path_objective=labels, path_weight=weight,
+            free_flight_weight=free_flight_weight, free_flight_frames=flight_frames)
         raw = float(loss.detach())
         if not np.isfinite(raw) or abs(raw) > 50.:
             rejected += 1
             continue
         (loss / ACCUMULATION).backward()
-        accepted.append((raw, float(physical), kind, len(labels)))
+        accepted.append((raw, float(physical), kind, len(labels),
+                         int(torch.stack(flight_frames).sum()) if flight_frames else 0))
         if len(accepted) == ACCUMULATION:
             break
     if len(accepted) != ACCUMULATION:
@@ -377,6 +419,7 @@ def update_step(model, optimizers, pool, horizon, stage, weight, seed, output, s
         optimizer.step()
     return {"loss": float(np.mean([x[0] for x in accepted])), "physical_loss": float(np.mean([x[1] for x in accepted])),
             "windows": [x[2] for x in accepted], "labeled_frames": sum(x[3] for x in accepted),
+            "free_flight_frames": sum(x[4] for x in accepted),
             "rejected": rejected, "gradient_norm": norm, "seconds": perf_counter() - started}
 
 
@@ -387,10 +430,16 @@ def main():
     parser.add_argument("--seed", type=int, default=151)
     parser.add_argument("--updates", type=int, nargs=3, default=[48, 40, 40])
     parser.add_argument("--refresh", type=int, default=16)
+    parser.add_argument("--initial-checkpoint", type=Path, help="Continue without teacher supervision from a LiNE checkpoint")
+    parser.add_argument("--free-flight-weight", type=float, default=0.,
+                        help="Weight of the analytic center-of-mass loss in the last stage of v0.15B")
     parser.add_argument("--confirm-selection", action="store_true", help="Add independent garment and resolution validation before held-out evaluation")
     args = parser.parse_args()
     if min(*args.updates, args.refresh) < 1:
         parser.error("Every curriculum stage and the pool refresh interval must be positive")
+    if not np.isfinite(args.free_flight_weight) or args.free_flight_weight < 0 or (
+            args.free_flight_weight and args.initial_checkpoint is None):
+        parser.error("A nonnegative free-flight weight is available for v0.15B continuation")
     if args.confirm_selection:
         torch.set_num_threads(1)
         torch.set_float32_matmul_precision("high")

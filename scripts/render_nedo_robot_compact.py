@@ -77,7 +77,7 @@ def render(scene, data_dir, output, *, mixed=False, simulation_only=False, label
     with np.load(data_dir / source) as data:
         time, qpos, rest, faces = (data[key] for key in ("time_s", "qpos", "rest", "faces"))
         poses = {label: data[label + "_positions"] for label in labels}
-        wall = {label: data[label + "_wall_s"] for label in labels}
+        wall = {} if simulation_only else {label: data[label + "_wall_s"] for label in labels}
     garment = "garment" in metrics
     dangle = bool(metrics.get("dangle", False))
     neck_lift = bool(metrics.get("neck_lift", False))
@@ -124,7 +124,7 @@ def render(scene, data_dir, output, *, mixed=False, simulation_only=False, label
         return row["expected_layer_count"], row["probes_with_expected_layers"], row["probe_count"]
 
     title, heading, body, small = font(34, bold=True), font(25, bold=True), font(19), font(17)
-    final_clock = max(seconds[-1] for seconds in wall.values())
+    final_clock = max((seconds[-1] for seconds in wall.values()), default=0.)
     ticks = round(time[-1] * fps) + 1
     same_time = [("simulation", float(time[k]), {label: int(k) for label in labels})
                  for k in np.linspace(0, len(time) - 1, ticks, dtype=int)]
@@ -181,7 +181,6 @@ def render(scene, data_dir, output, *, mixed=False, simulation_only=False, label
                     for col, label in enumerate(labels):
                         frame = indices[label]
                         x = 35 + col * (WIDTH // 2)
-                        elapsed = wall[label][frame]
                         draw.text((x, 118), labels[label], font=heading, fill=INK)
                         draw.text((x + 650, 121), f"{time[frame]:.2f} s simulated", font=body, fill=INK, anchor="ra")
                         if terminal:
@@ -197,6 +196,7 @@ def render(scene, data_dir, output, *, mixed=False, simulation_only=False, label
                             continue
                         draw.text((x, 625), action_at(time[frame], garment, lift, dangle, neck_lift), font=body, fill=INK)
                         if not simulation_only:
+                            elapsed = wall[label][frame]
                             p95 = report[label]["timing"]["p95_ms"]
                             params = f"     {report[label]['parameters']:,} params" if mixed else ""
                             draw.text((x, 657), f"Solver elapsed  {elapsed:.2f} s     Step p95  {p95:.2f} ms{params}",

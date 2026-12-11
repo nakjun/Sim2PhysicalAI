@@ -35,6 +35,10 @@ ROBOT_VERSION = "v0.14C"
 ROBOT_RUN = ROOT / "outputs" / "line-v014c"
 SCRATCH_VERSION = "v0.15A"
 SCRATCH_RUN = ROOT / "outputs" / "line-v015a"
+EXTENDED_VERSION = "v0.15B"
+JOINT_VERSION = "v0.16"
+LOCAL_TRAINING = {JOINT_VERSION: ROOT / "outputs" / "line-v016",
+                  EXTENDED_VERSION: ROOT / "outputs" / "line-v015b", SCRATCH_VERSION: SCRATCH_RUN}
 ROBOT_CASES = {"robot-dangle": "한 점 매달기", "robot-square": "양팔 사각 천 접기"}
 NECK_LIFT = "robot-tshirt-neck-lift"
 NECK_LIFT_LABEL = "티셔츠 목둘레 들기·당기기"
@@ -147,12 +151,14 @@ def official_state(run, runtime_log):
 
 
 def robot_training_state(run, version=ROBOT_VERSION):
-    scratch = version == SCRATCH_VERSION
+    scratch = version in LOCAL_TRAINING
     stabilizing = (run / "stability" / "status.json").is_file()
     multi = (run / "stability" / "multi" / "status.json").is_file()
     full = (run / "full" / "status.json").is_file()
     training = run / "stability" / "multi" if multi else run / "stability" if stabilizing else run / "full" if full else run
-    tag = "무작위 초기화" if scratch else "양팔 포함 안정화 탐색" if multi else "안정화 탐색" if stabilizing else "본학습" if full else "파일럿"
+    tag = ("형상·천 접촉·로봇 접촉" if version == JOINT_VERSION else
+           "v0.15A에서 이어 학습" if version == EXTENDED_VERSION else "무작위 초기화" if scratch else
+           "양팔 포함 안정화 탐색" if multi else "안정화 탐색" if stabilizing else "본학습" if full else "파일럿")
     status_path = training / "status.json"
     status = read_json(status_path) or {}
     variant = status.get("variant")
@@ -161,7 +167,8 @@ def robot_training_state(run, version=ROBOT_VERSION):
     for line in tail(log):
         try:
             row = json.loads(line)
-            if type(row.get("step")) is int and isfinite(row["cumulative_loss"]):
+            if type(row.get("step")) is int and row["step"] > 0 and isfinite(row["cumulative_loss"]):
+                row["average_loss"] = row["cumulative_loss"] / row["step"]
                 trace.append(row)
         except (ValueError, TypeError, KeyError):
             continue
@@ -177,6 +184,9 @@ def robot_training_state(run, version=ROBOT_VERSION):
                "count": len(recent_losses), "rejected": sum(point.get("rejected", 0) for point in points[-40:])}
               if recent_losses else None)
     suite = run / "evaluation" if scratch else run / "stability" / "full-suite"
+    previews = sorted((folder for folder in suite.glob("checkpoint-*")
+                       if re.fullmatch(r"checkpoint-\d{4,}", folder.name) and (folder / "setup.json").is_file()),
+                      key=lambda folder: int(folder.name.removeprefix("checkpoint-")), reverse=True) if version in (EXTENDED_VERSION, JOINT_VERSION) else []
     pickup = run / "stability" / "tshirt-neck-lift-final" / NECK_LIFT
     suite_active = (suite / "setup.json").is_file()
     pickup_ready = (pickup / "metrics.json").is_file() and (pickup / "gt_pred.gif").is_file()
@@ -189,12 +199,33 @@ def robot_training_state(run, version=ROBOT_VERSION):
     for key, name in board_cases.items():
         if key not in ROBOT_CASES:
             folder = pickup if key == NECK_LIFT and not scratch else suite / key
+            checkpoint = None
+            if previews and not (folder / "gt_pred.gif").is_file():
+                for preview in previews:
+                    if (preview / key / "metrics.json").is_file():
+                        folder = preview / key
+                        checkpoint = preview.name.removeprefix("checkpoint-")
+                        break
             record = read_json(folder / "metrics.json") or read_json(folder / "timing.json") or {}
             methods = record.get("methods", {})
             student, teacher = (methods.get(method, {}) for method in ("student", "teacher10"))
             ccd, robot = student.get("ccd"), student.get("robot_contact_ccd")
             updated = max((stamp for stamp in (updated, last_update(folder / "metrics.json"),
                                                last_update(folder / "timing.json")) if stamp), default=None)
+            comparison = f"&checkpoint={checkpoint}" if checkpoint else ""
+            settling = record.get("jitter", {}).get("methods", {}).get("student", {}).get("by_cutoff_hz", {})
+            previous_rmse, previous_video = None, None
+            if version in (EXTENDED_VERSION, JOINT_VERSION) and record.get("mesh_sha256"):
+                former_suite = "tshirt-neck-lift-final" if key == NECK_LIFT else "full-suite"
+                former = ROBOT_RUN / "stability" / former_suite / key
+                former_result = read_json(former / "metrics.json") or {}
+                same_inputs = (all(former_result.get(field) == record.get(field) for field in ("mesh_sha256", "control_sha256"))
+                               and former_result.get("robot_contact", {}).get("colliders_sha256")
+                               == record.get("robot_contact", {}).get("colliders_sha256"))
+                if same_inputs:
+                    previous_rmse = former_result.get("methods", {}).get("student", {}).get("free_final_rmse_mm")
+                    if (former / "gt_pred.gif").is_file():
+                        previous_video = f"/media/{key}?run={ROBOT_VERSION}&basis=suite"
             scenes.append({"name": name, "student": student.get("timing", {}).get("p95_ms"),
                            "teacher": teacher.get("timing", {}).get("p95_ms"), "audited": ccd is not None,
                            "poses": len(ccd["pose_intersections_frames"]) if ccd is not None else None,
@@ -202,7 +233,11 @@ def robot_training_state(run, version=ROBOT_VERSION):
                            "robot_paths": len(robot["unsafe_frame_paths"]) if robot is not None else None,
                            "jitter": student.get("refinement_ccd", {}).get("ordinary_to_traced_final_rmse_mm"),
                            "direction": None, "basis": "suite",
-                           "video": f"/media/{key}?run={version}&basis=suite"
+                           "checkpoint": int(checkpoint) if checkpoint else None,
+                           "final_reference_rmse_mm": student.get("free_final_rmse_mm"),
+                           "previous_final_reference_rmse_mm": previous_rmse, "previous_video": previous_video,
+                           "settling_mm": settling.get("20", {}).get("settling", {}).get("rms_mm"),
+                           "video": f"/media/{key}?run={version}&basis=suite{comparison}"
                            if (folder / "gt_pred.gif").is_file() and (folder / "gt_pred.mp4").is_file() else None})
             continue
         options = [("multi", run / "stability" / "multi" / "evaluation" / key),
@@ -234,18 +269,23 @@ def robot_training_state(run, version=ROBOT_VERSION):
     phases = {"data": "MuJoCo 학습 데이터 준비 중", "training": "무증류 학습 중", "validation": "검증 장면 재생 중",
               "evaluation": "보류 장면 반복 평가 중", "rendering": "비교 GIF 생성 중", "complete": "학습·평가 완료",
               "error": "실행 오류 확인 중", "cancelled": "사용자 요청으로 학습 중지"}
+    if version == JOINT_VERSION:
+        phases["training"] = "물리 타깃 학습 중"
     phase = phases.get(status.get("phase"), phases["data"])
     if status.get("phase") in ("training", "validation"):
         phase = f"{tag} · {phase}"
-    if suite_active and status.get("phase") != "error":
+    if suite_active and status.get("phase") in ("evaluation", "rendering", "complete"):
         count = len(scenes)
         timed = sum(scene["student"] is not None for scene in scenes)
         audited = sum(scene["audited"] for scene in scenes)
         rendered = sum(bool(scene["video"]) for scene in scenes)
         phase = f"전체 테스트 · 속도 {timed}/{count} · IPC {audited}/{count} · GIF {rendered}/{count}"
-    return {"version": version, "phase": phase,
+    rmse = ((read_json(run / "rmse-validation" / "summary.json") or {}).get("cases")
+            if version in (EXTENDED_VERSION, JOINT_VERSION) else None)
+    activity = [line.partition(" · 누적 손실 ")[0] for line in status.get("activity", [])]
+    return {"version": version, "phase": phase, "rmse": rmse,
             "errors": [status["error"]] if status.get("error") else [], "report": f"/report?run={version}",
-            "log": status.get("activity", []) + [f"{p['step']:,} 업데이트 · 누적 손실 {p['cumulative_loss']:.5g}" for p in points[-4:]],
+            "log": activity + [f"{p['step']:,} 업데이트 · 전체 평균 손실 {p['average_loss']:.5g}" for p in points[-4:]],
             "robot": {"total": max(1, status.get("total", 15000)), "latest": points[-1] if points else None,
                       "checkpoint": points[-1]["step"] if history and stabilizing else status.get("checkpoint"),
                       "updated": updated.isoformat() if updated else None,
@@ -471,19 +511,21 @@ class Handler(BaseHTTPRequestHandler):
         path = request.path
         query = parse_qs(request.query)
         run = query.get("run", [None])[0]
-        use_scratch = run == SCRATCH_VERSION or run is None and (SCRATCH_RUN / "status.json").is_file()
+        local_version = run if run in LOCAL_TRAINING else next(
+            (version for version, folder in LOCAL_TRAINING.items() if run is None and (folder / "status.json").is_file()), None)
+        use_scratch = local_version is not None
         use_robot = run == ROBOT_VERSION or run is None and ROBOT_RUN.is_dir() and not use_scratch
         use_official = bool(self.server.official_run and not (use_robot or use_scratch) and (run is None or run == OFFICIAL_VERSION))
         if path == "/api/state":
-            state = (robot_training_state(SCRATCH_RUN, SCRATCH_VERSION) if use_scratch else
+            state = (robot_training_state(LOCAL_TRAINING[local_version], local_version) if use_scratch else
                      robot_training_state(ROBOT_RUN) if use_robot else
                      official_state(self.server.official_run, self.server.official_log) if use_official else
                      dashboard_state(self.server.run))
             available = [self.server.run.name] + ([OFFICIAL_VERSION] if self.server.official_run else [])
             if ROBOT_RUN.is_dir():
                 available.append(ROBOT_VERSION)
-            if (SCRATCH_RUN / "status.json").is_file():
-                available.append(SCRATCH_VERSION)
+            available.extend(version for version, folder in reversed(list(LOCAL_TRAINING.items()))
+                             if (folder / "status.json").is_file())
             if not (use_official or use_robot or use_scratch) and state["report"]:
                 state["report"] = f"/report?run={self.server.run.name}"
             return self.response(200, state | {"available": available})
@@ -498,8 +540,14 @@ class Handler(BaseHTTPRequestHandler):
             filename, kind = static[path]
             return self.send_body(200, (BASE / filename).read_bytes(), kind)
         key = path.removeprefix("/media/")
-        if run == SCRATCH_VERSION and key in SCRATCH_CASES:
-            video = SCRATCH_RUN / "evaluation" / key / "gt_pred.gif"
+        if run in LOCAL_TRAINING and key in SCRATCH_CASES:
+            folder = LOCAL_TRAINING[run] / "evaluation"
+            checkpoint = query.get("checkpoint", [None])[0]
+            if checkpoint is not None:
+                if run not in (EXTENDED_VERSION, JOINT_VERSION) or not re.fullmatch(r"\d{4,}", checkpoint):
+                    return self.response(404, {"error": "요청한 체크포인트가 없습니다."})
+                folder /= f"checkpoint-{checkpoint}"
+            video = folder / key / "gt_pred.gif"
             if video.is_file():
                 return self.send_body(200, video.read_bytes(), "image/gif")
         if run == ROBOT_VERSION and (key == NECK_LIFT or key in ROBOT_SUITE_CASES):
@@ -520,7 +568,9 @@ class Handler(BaseHTTPRequestHandler):
             robot_report = next((name for name in ("line-v0.14c-full-suite.md", "line-v0.14c-stability.md",
                                                     "line-v0.14c.md", "line-v0.14c-training-guide.md")
                                  if (ROOT / "docs" / name).is_file()), "line-v0.14c-training-guide.md")
-            filename = ("line-v0.15a.md" if use_scratch else robot_report if use_robot else "line-v0.14b.md" if use_official else
+            filename = ("line-v0.16.md" if local_version == JOINT_VERSION else
+                        "line-v0.15b.md" if local_version == EXTENDED_VERSION else "line-v0.15a.md" if use_scratch else
+                        robot_report if use_robot else "line-v0.14b.md" if use_official else
                         f"nedo-{self.server.run.name}-five-updates.md")
             report = ROOT / "docs" / filename
             if report.is_file():

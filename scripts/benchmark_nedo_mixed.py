@@ -151,9 +151,9 @@ def timing_case(name, output, entries, models, repeats, *, five=False, robot_col
     print(name, {key: round(method["timing"]["p95_ms"], 3) for key, method in report["methods"].items()}, flush=True)
 
 
-def grade_case(name, output, student=None, *, compare_audit_replay=False):
+def grade_case(name, output, student=None, *, compare_audit_replay=False, capture_report="timing.json"):
     path = output / name
-    report = json.loads((path / "timing.json").read_text(encoding="utf-8"))
+    report = json.loads((path / capture_report).read_text(encoding="utf-8"))
     data = archive(path / "rollout.npz")
     rest, faces, edges, time, masks = (data[key] for key in ("rest", "faces", "edges", "time_s", "masks"))
     iteration_audit = None
@@ -243,9 +243,10 @@ def grade_case(name, output, student=None, *, compare_audit_replay=False):
             row["grip_pull_mm"] = float(1000 * np.linalg.norm(grip[-1, [0, 2]] - grip[pull_frame, [0, 2]]))
             row["center_lift_mm"] = float(1000 * (track[-1, :, 1] - track[0, :, 1]).mean())
     student, teacher = report["methods"]["student"], report["methods"]["teacher10"]
-    ratio = student["timing"]["p95_ms"] / teacher["timing"]["p95_ms"]
-    student["p95_ratio_to_nedo"] = ratio
-    student["meets_p95_goal"] = ratio <= .80
+    if "timing" in student and "timing" in teacher:
+        ratio = student["timing"]["p95_ms"] / teacher["timing"]["p95_ms"]
+        student["p95_ratio_to_nedo"] = ratio
+        student["meets_p95_goal"] = ratio <= .80
     student["meets_self_collision_goal"] = not (student["ccd"]["pose_intersections_frames"]
                                                 or student["ccd"]["unsafe_committed_frame_segments"])
     if iteration_audit is not None:

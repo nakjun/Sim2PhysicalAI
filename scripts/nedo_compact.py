@@ -23,9 +23,12 @@ def load_optimizer(checkpoint, device="cuda"):
 
     state = torch.load(checkpoint, weights_only=True, map_location=device)
     if state.get("contact_features"):
-        from line_robot_optimizer import RobotContactOptimizer
+        from line_robot_optimizer import JointContactOptimizer, RobotContactOptimizer
 
-        network = RobotContactOptimizer(**state["config"])
+        optimizer = JointContactOptimizer if state["contact_features"] in ("joint", "joint-gated") else RobotContactOptimizer
+        network = optimizer(**state["config"])
+        if state["contact_features"] == "joint-gated":
+            network.gated_contact = True
     else:
         network = LearnedOptimizer(**state["config"])
     network = network.to(device).eval()

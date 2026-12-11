@@ -37,6 +37,7 @@ def main():
     parser.add_argument("--cases", nargs="+", choices=CASES + (TSHIRT_LIFT_CASE,), default=CASES)
     parser.add_argument("--wait", type=int, default=0, help="Seconds to wait per case for persisted audit results")
     parser.add_argument("--label", default="LiNE v0.14C retrained / 5 updates")
+    parser.add_argument("--simulation-only", action="store_true", help="Render synchronized physical time without GPU timing")
     args = parser.parse_args()
     for case in args.cases:
         folder = args.input / case
@@ -47,7 +48,7 @@ def main():
             continue
         label = args.label
         if case in ROBOTS:
-            render_robot(ROBOTS[case], folder, output, mixed=True,
+            render_robot(ROBOTS[case], folder, output, mixed=True, simulation_only=args.simulation_only,
                          labels_override={"teacher10": "NeDO / 10 + DAT", "student": label})
             temporary = folder / "gt_pred.tmp.gif"
             write_gif(output, temporary)

@@ -52,7 +52,7 @@ def render(folder, methods=METHODS, *, mixed=False, prediction_label=None):
         for key, label in labels.items():
             data[key] = data[label + "_positions"]
             row = rows[label]
-            metrics[key] = {"step_p95_ms": row["timing"]["p95_ms"], "free_rmse_mm": row["free_rollout_rmse_mm"]}
+            metrics[key] = {"step_p95_ms": row.get("timing", {}).get("p95_ms"), "free_rmse_mm": row["free_rollout_rmse_mm"]}
             if "final_stack" in row:
                 metrics[key]["final_stack"] = row["final_stack"]
     else:
@@ -133,8 +133,9 @@ def render(folder, methods=METHODS, *, mixed=False, prediction_label=None):
                     draw.text((x, 626), f"IPC  {poses} intersecting poses / {paths} unsafe paths", fill=color, font=small)
                     row = metrics[key]
                     timing_label = "Replay p95" if key == "gt" and not paired else "Step p95"
-                    draw.text((x, 659), f"{timing_label} {row['step_p95_ms']:.2f} ms   •   Rollout RMSE {row['free_rmse_mm']:.1f} mm",
-                              fill=INK, font=small)
+                    p95 = row["step_p95_ms"]
+                    timing = f"{timing_label} {p95:.2f} ms   •   " if p95 is not None else ""
+                    draw.text((x, 659), f"{timing}Rollout RMSE {row['free_rmse_mm']:.1f} mm", fill=INK, font=small)
                     if "final_stack" in row and frame == total - 1:
                         stack = row["final_stack"]
                         draw.text((x, 692), f"Final 4-layer targets  {stack['matched_rays']}/{stack['reference_overlap_rays']}",

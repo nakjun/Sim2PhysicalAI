@@ -226,6 +226,11 @@ class FoldTrace:
         state.iteration = 0
         if state.history is None:
             state.history = self.network.initial_history(state.positions[None])
+        if getattr(self.network, "joint_contact", False):
+            from line_robot_optimizer import robot_contact_features, self_contact_features
+
+            self.joint_features = torch.cat((robot_contact_features(self, state, state.candidate),
+                                             self_contact_features(self, state)), dim=-1)
 
     def iterate(self, state, control, *, compute_energy=False):
         from nedo.state import History
@@ -249,10 +254,14 @@ class FoldTrace:
     def network_inputs(self, state, candidate, **kwargs):
         inputs = super().network_inputs(state, candidate, **kwargs)
         if hasattr(self.network, "contact_encoder"):
-            from line_robot_optimizer import robot_contact_features
-
-            inputs["robot_features"] = robot_contact_features(self, state, candidate)
+            inputs["robot_features"] = self.contact_features(state, candidate)
         return inputs
+
+    def contact_features(self, state, candidate):
+        from line_robot_optimizer import robot_contact_features
+
+        return self.joint_features if getattr(self.network, "joint_contact", False) else robot_contact_features(
+            self, state, candidate)
 
     def _truncate(self, state, proposed):
         current = state.positions if state.candidate is None else state.candidate

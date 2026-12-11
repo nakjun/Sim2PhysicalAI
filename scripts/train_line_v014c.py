@@ -192,15 +192,19 @@ def cloth_contact_terms(solver, state, current, proposal):
 
 
 def differentiable_window(episode, model, start, horizon, with_contacts, perturbation=None, *, diagnostics=None,
-                          path_objective=None, path_weight=0.):
+                          path_objective=None, path_weight=0., free_flight_weight=0., free_flight_frames=None,
+                          targets=None, position_weight=0., roll_in_steps=32, contact_weights=(.20, .12)):
     from nedo.state import History, State
-    from line_robot_optimizer import robot_contact_features
+    from nedo_compact import lift_step_scale
+    from math import log
 
+    if free_flight_weight and not with_contacts:
+        raise ValueError("Free-flight loss requires the moving body contact query")
     sim = episode.sim
     solver = sim.solver
     dt = solver.model.config.dt
     damped_dt = dt * exp(-solver.model.config.damping_rate * dt)
-    roll_start = max(0, start - 32) // 8 * 8
+    roll_start = max(0, start - roll_in_steps) // 8 * 8
     pos, vel, history = episode.state[roll_start]
     with torch.no_grad():
         for control in sim.controls[roll_start:start]:
@@ -217,6 +221,11 @@ def differentiable_window(episode, model, start, horizon, with_contacts, perturb
     terms, losses = [], []
     edges = solver.model.edges
     rest_lengths = torch.linalg.vector_norm(solver.model.rest[edges[:, 1]] - solver.model.rest[edges[:, 0]], dim=-1)
+    if free_flight_weight:
+        masses = solver.model.vertex_mass
+        mass_fractions = masses / masses.sum()
+        gravity_step = pos.new_tensor([0., -solver.model.config.gravity * dt ** 2, 0.])
+    minimum_scale = log(model.minimum_step_m) if getattr(model, "minimum_step_m", 0.) else None
     for frame, control in enumerate(sim.controls[start:start + horizon], start + 1):
         fixed, command = configure_step(solver, control)
         state = State(pos.detach(), vel.detach(), history=history.detach())
@@ -233,8 +242,10 @@ def differentiable_window(episode, model, start, horizon, with_contacts, perturb
             else:
                 inputs = {"gradient": gradient[None], "graph": solver.graph}
                 if hasattr(model, "contact_encoder"):
-                    inputs["robot_features"] = robot_contact_features(solver, state, candidate.detach())
+                    inputs["robot_features"] = solver.contact_features(state, candidate.detach())
             step, proposal = model(**(inputs | {"history": history, "pinned": fixed.clone()}))
+            if minimum_scale is not None and getattr(model, "joint_contact", False):
+                step, proposal = lift_step_scale(step, proposal, minimum_scale)
             scale = proposal.log_scale.clamp_max(solver.max_log_scale)
             trial = solver.constrain(candidate + step[0] * (scale - proposal.log_scale).exp()[0], command)
             gradient = solver.energy.gradient(trial.detach(), state.inertial, state.positions, state.body_contact,
@@ -252,13 +263,16 @@ def differentiable_window(episode, model, start, horizon, with_contacts, perturb
         physical = energy / LEARNED_REFINEMENTS + (value.detach() / len(pos)).clamp_min(0.) * 1000.
         term = physical
         if with_contacts:
-            with torch.no_grad():
-                end = solver.body_query.query(candidate.detach(), command.body_next, command.body_current, refit=False)
-                anchor, normal, displacement = (end.collision_points[free].clone(), end.collision_normals[free].clone(),
-                                                end.collision_displacement[free].clone())
-            full = ((candidate[free, None] - anchor) * normal).sum(-1)
-            halfway = ((.5 * (candidate[free, None] + pos[free, None]) - anchor + .5 * displacement) * normal).sum(-1)
-            robot = contact_penalty(torch.minimum(full, halfway), .0016)
+            end = None
+            robot = candidate.new_zeros(())
+            if solver.body_query is not None:
+                with torch.no_grad():
+                    end = solver.body_query.query(candidate.detach(), command.body_next, command.body_current, refit=False)
+                    anchor, normal, displacement = (end.collision_points[free].clone(), end.collision_normals[free].clone(),
+                                                    end.collision_displacement[free].clone())
+                full = ((candidate[free, None] - anchor) * normal).sum(-1)
+                halfway = ((.5 * (candidate[free, None] + pos[free, None]) - anchor + .5 * displacement) * normal).sum(-1)
+                robot = contact_penalty(torch.minimum(full, halfway), .0016)
             direct = cloth_contact_terms(solver, state, pos, candidate)
             mid = cloth_contact_terms(solver, state, pos, .5 * (pos + candidate))
             lengths = (candidate[edges[:, 1]] - candidate[edges[:, 0]]).norm(dim=-1)
@@ -266,11 +280,38 @@ def differentiable_window(episode, model, start, horizon, with_contacts, perturb
             # A local acceleration penalty leaves physical low-frequency swing in the trajectory.
             acceleration = ((candidate - pos - dt * vel)[free] * 1000.).abs().mean()
             stretch = strain.square().mean()
-            term = term + .20 * robot + .12 * (direct + mid) + .20 * stretch + .025 * acceleration
+            robot_weight, self_weight = contact_weights
+            term = term + robot_weight * robot + self_weight * (direct + mid) + .20 * stretch + .025 * acceleration
             if diagnostics is not None:
                 diagnostics.append(torch.stack((physical, robot, direct + mid, stretch, acceleration)).detach())
         if path is not None:
             term = term + path_weight * path_objective[frame](path)
+        if targets is not None:
+            target_delta = targets[frame] - targets[frame - 1]
+            error = (candidate - targets[frame])[free] * 1000.
+            motion_error = ((candidate - pos - target_delta)[free]) * 1000.
+            objective = torch.nn.functional.smooth_l1_loss
+            pose = objective(error, torch.zeros_like(error), beta=2.)
+            motion = objective(motion_error, torch.zeros_like(motion_error), beta=.3)
+            term = term + position_weight * (pose + 2. * motion)
+        if free_flight_weight and not sim.masks[frame - 1:frame + 1].any():
+            isolated = candidate.new_ones((), dtype=torch.bool)
+            if end is not None:
+                with torch.no_grad():
+                    normals = end.collision_normals
+                    active = normals.square().sum(-1) > .5
+                    start_gap = ((pos[:, None] - end.collision_points + end.collision_displacement) * normals).sum(-1)
+                    final_gap = ((candidate[:, None] - end.collision_points) * normals).sum(-1)
+                    clearance = solver.model.config.body_contact_radius + .001
+                    isolated = ~(active & (torch.minimum(start_gap, final_gap) < clearance)).any()
+            # With no external contact force, internal elastic and self-contact forces cancel in the center of mass.
+            expected = damped_dt * vel + gravity_step
+            displacement_error_mm = ((candidate - pos - expected) * mass_fractions[:, None]).sum(0) * 1000.
+            ballistic = torch.nn.functional.smooth_l1_loss(
+                displacement_error_mm, torch.zeros_like(displacement_error_mm), beta=.03, reduction="sum")
+            term = term + free_flight_weight * isolated * ballistic
+            if free_flight_frames is not None:
+                free_flight_frames.append(isolated)
         terms.append(term)
         losses.append(physical.detach())
         vel = (candidate - pos) / dt
