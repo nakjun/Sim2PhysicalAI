@@ -1,6 +1,7 @@
 """Run the native NeDO recurrence with replaceable neural optimizer weights."""
 
 from math import exp, log
+import os
 from pathlib import Path
 from time import perf_counter
 from types import SimpleNamespace
@@ -21,7 +22,12 @@ LEARNED_REFINEMENTS = 5
 def load_optimizer(checkpoint, device="cuda"):
     from nedo.nn.network import LearnedOptimizer
 
-    state = torch.load(checkpoint, weights_only=True, map_location=device)
+    # Read runtime metadata before creating CUDA tensors or cuBLAS handles.
+    state = torch.load(checkpoint, weights_only=True, map_location="cpu")
+    if state.get("deterministic_energy", False):
+        os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
+        torch.use_deterministic_algorithms(True)
+        torch.set_float32_matmul_precision("highest")
     if state.get("contact_features"):
         from line_robot_optimizer import JointContactOptimizer, RobotContactOptimizer
 
@@ -41,6 +47,7 @@ def load_optimizer(checkpoint, device="cuda"):
     network.physical_iterations = state.get("physical_iterations")
     network.inertial_blend = float(state.get("inertial_blend", 0.))
     network.gravity_seed = bool(state.get("gravity_seed", False))
+    network.deterministic_energy = bool(state.get("deterministic_energy", False))
     if not 0. <= network.inertial_blend <= 1.:
         raise ValueError("The inertial blend must be within [0, 1]")
     network.robot_contact_response = state.get("robot_contact_response", "committed")
@@ -391,6 +398,10 @@ class FiveUpdateCloth(IterativeCloth):
                          body_motion=body_motion, body_surface_contacts=body_surface_contacts,
                          material_overrides=material_overrides)
         self.solver.start_from_committed = True
+        if getattr(network, "deterministic_energy", False):
+            from line_deterministic_energy import DeterministicClothEnergy
+
+            self.solver.energy = DeterministicClothEnergy(self.solver.model, self.solver.config)
         self.solver.inertial_blend = network.inertial_blend
         self.solver.robot_contact_response = getattr(network, "robot_contact_response", "committed")
         if hasattr(network, "contact_encoder"):

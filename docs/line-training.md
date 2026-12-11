@@ -8,6 +8,8 @@
 
 ## 환경과 라이브러리
 
+- 후속 **v0.14C-refinement**의 재현성 수정과 A/B 미세조정은 [별도 기록](line-v0.14c-refinement.md)을 따른다. 아래 표는 메인에 채택한 기존 v0.14C 설정이다.
+
 | 구성 | 확인한 환경 |
 | --- | --- |
 | 하드웨어 | NVIDIA RTX 3070 Laptop GPU 8 GiB, Intel Core i7-11800H, 시스템 RAM 15.7 GiB |

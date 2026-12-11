@@ -39,11 +39,14 @@ EXTENDED_VERSION = "v0.15B"
 JOINT_VERSION = "v0.16"
 ROBOT_SCRATCH_VERSION = "v0.16B-pilot"
 NATIVE_ROBOT_VERSION = "v0.16B"
+REFINEMENT_VERSION = "v0.14C-refinement"
+REFINEMENT_RUN = ROOT / "outputs" / "line-v014c-refinement"
 NATIVE_ROBOT_EVALUATION = ROOT / "outputs" / "line-v016b-native-evaluation"
 RETIRED_VERSIONS = {JOINT_VERSION, ROBOT_SCRATCH_VERSION, NATIVE_ROBOT_VERSION}
-LOCAL_TRAINING = {ROBOT_SCRATCH_VERSION: ROOT / "outputs" / "line-v016b", JOINT_VERSION: ROOT / "outputs" / "line-v016",
+LOCAL_TRAINING = {REFINEMENT_VERSION: REFINEMENT_RUN,
+                  ROBOT_SCRATCH_VERSION: ROOT / "outputs" / "line-v016b", JOINT_VERSION: ROOT / "outputs" / "line-v016",
                   EXTENDED_VERSION: ROOT / "outputs" / "line-v015b", SCRATCH_VERSION: SCRATCH_RUN}
-PHYSICAL_VALIDATION_VERSIONS = (EXTENDED_VERSION, JOINT_VERSION, ROBOT_SCRATCH_VERSION)
+PHYSICAL_VALIDATION_VERSIONS = (EXTENDED_VERSION, JOINT_VERSION, ROBOT_SCRATCH_VERSION, REFINEMENT_VERSION)
 ROBOT_CASES = {"robot-dangle": "한 점 매달기", "robot-square": "양팔 사각 천 접기"}
 NECK_LIFT = "robot-tshirt-neck-lift"
 NECK_LIFT_LABEL = "티셔츠 목둘레 들기·당기기"
@@ -186,7 +189,8 @@ def robot_training_state(run, version=ROBOT_VERSION):
     multi = (run / "stability" / "multi" / "status.json").is_file()
     full = (run / "full" / "status.json").is_file()
     training = run / "stability" / "multi" if multi else run / "stability" if stabilizing else run / "full" if full else run
-    tag = ("무작위 초기화 · 확장 Panda 조작" if version == ROBOT_SCRATCH_VERSION else
+    tag = ("v0.14C 형상·로봇 접촉 미세조정" if version == REFINEMENT_VERSION else
+           "무작위 초기화 · 확장 Panda 조작" if version == ROBOT_SCRATCH_VERSION else
            "형상·천 접촉·로봇 접촉" if version == JOINT_VERSION else
            "v0.15A에서 이어 학습" if version == EXTENDED_VERSION else "무작위 초기화" if scratch else
            "양팔 포함 안정화 탐색" if multi else "안정화 탐색" if stabilizing else "본학습" if full else "파일럿")
@@ -296,15 +300,21 @@ def robot_training_state(run, version=ROBOT_VERSION):
     if scratch:
         config = read_json(run / "config.json") or {}
         train_count, validation_count = config.get("training", 0), config.get("validation", 0)
+        if version == REFINEMENT_VERSION and not config:
+            references = (read_json(run / "references/manifest.json") or {}).get("config", {})
+            train_count = len(references.get("training", []))
+            validation_count = len(references.get("selection", [])) + len(references.get("confirmation", []))
         if version == ROBOT_SCRATCH_VERSION:
             expansion = read_json(run / "robot-expansion.json") or {}
             train_count += expansion.get("episodes", 0)
         prepared = train_count + validation_count
-    phases = {"data": "MuJoCo 학습 데이터 준비 중", "training": "무증류 학습 중", "validation": "검증 장면 재생 중",
+    phases = {"reproducibility": "동일 입력 재현성 진단 중", "data": "MuJoCo 학습 데이터 준비 중", "training": "무증류 학습 중", "validation": "검증 장면 재생 중",
               "evaluation": "보류 장면 반복 평가 중", "rendering": "비교 GIF 생성 중", "complete": "학습·평가 완료",
               "error": "실행 오류 확인 중", "cancelled": "사용자 요청으로 학습 중지"}
     if version in (JOINT_VERSION, ROBOT_SCRATCH_VERSION):
         phases["training"] = "물리 타깃 학습 중"
+    if version == REFINEMENT_VERSION:
+        phases["data"] = "재현성·독립 물리 기준 검사 중"
     phase = phases.get(status.get("phase"), phases["data"])
     if status.get("phase") in ("training", "validation"):
         phase = f"{tag} · {phase}"
@@ -317,7 +327,14 @@ def robot_training_state(run, version=ROBOT_VERSION):
     rmse = ((read_json(run / "rmse-validation" / "summary.json") or {}).get("cases")
             if version in PHYSICAL_VALIDATION_VERSIONS else None)
     activity = [line.partition(" · 누적 손실 ")[0] for line in status.get("activity", [])]
-    return {"version": version, "phase": phase, "rmse": rmse,
+    refinement = None
+    if version == REFINEMENT_VERSION:
+        replay = read_json(run / "reproducibility.json") or {}
+        trials = {}
+        for path in run.glob("*-lr*/validation.json"):
+            trials[path.parent.name] = read_json(path) or {}
+        refinement = {"replays": replay, "runtime": read_json(run / "runtime-check.json"), "trials": trials}
+    return {"version": version, "phase": phase, "rmse": rmse, "refinement": refinement,
             "errors": [status["error"]] if status.get("error") else [], "report": f"/report?run={version}",
             "log": activity + [f"{p['step']:,} 업데이트 · 전체 평균 손실 {p['average_loss']:.5g}" for p in points[-4:]],
             "robot": {"total": max(1, status.get("total", 15000)), "latest": points[-1] if points else None,
@@ -327,7 +344,10 @@ def robot_training_state(run, version=ROBOT_VERSION):
                                     and (datetime.now(timezone.utc) - updated).total_seconds() < 120),
                       "points": points[-80:], "variant": variant, "prepared": prepared, "train": train_count,
                       "validation": validation_count, "parameters": status.get("parameters", 29142),
-                      "recent": recent if stabilizing or scratch else None, "history": history}, "scenes": scenes}
+                      "recent": recent if stabilizing or scratch else None, "history": history,
+                      "seen_episodes": (len({window["episode"] for row in trace for window in row.get("windows", [])
+                                             if isinstance(window, dict) and "episode" in window})
+                                        if version == REFINEMENT_VERSION else 0)}, "scenes": scenes}
 
 
 def training_stage(path, name, total):
@@ -547,6 +567,8 @@ class Handler(BaseHTTPRequestHandler):
         run = query.get("run", [None])[0]
         if ROBOT_RUN.is_dir() and (run is None or run in RETIRED_VERSIONS):
             run = ROBOT_VERSION
+        if run == ROBOT_VERSION and (REFINEMENT_RUN / "status.json").is_file():
+            run = REFINEMENT_VERSION
         use_native_robot = bool(self.server.robot_full_run and (run == NATIVE_ROBOT_VERSION or
                                 run is None and (self.server.robot_full_run / "robot-data.json").is_file()))
         local_version = run if run in LOCAL_TRAINING else next(
@@ -610,7 +632,8 @@ class Handler(BaseHTTPRequestHandler):
             robot_report = next((name for name in ("line-v0.14c-full-suite.md", "line-v0.14c-stability.md",
                                                     "line-v0.14c.md", "line-v0.14c-training-guide.md")
                                  if (ROOT / "docs" / name).is_file()), "line-v0.14c-training-guide.md")
-            filename = ("line-v0.16b.md" if use_native_robot else
+            filename = ("line-v0.14c-refinement-plan.md" if local_version == REFINEMENT_VERSION else
+                        "line-v0.16b.md" if use_native_robot else
                         "line-v0.16b-pilot.md" if local_version == ROBOT_SCRATCH_VERSION else
                         "line-v0.16.md" if local_version == JOINT_VERSION else
                         "line-v0.15b.md" if local_version == EXTENDED_VERSION else "line-v0.15a.md" if use_scratch else

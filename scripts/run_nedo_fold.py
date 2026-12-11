@@ -236,12 +236,17 @@ class FoldTrace:
             self.joint_features = torch.cat((robot_contact_features(self, state, state.candidate),
                                              self_contact_features(self, state)), dim=-1)
 
+    def refresh_robot_contact(self, state, candidate, control, iteration):
+        if self.body_query is not None and self.robot_contact_response == "candidate-midpoint" and iteration == 2:
+            state.body_contact = self.body_query.query(
+                candidate, control.body_next, control.body_current, refit=False)
+            return True
+        return False
+
     def iterate(self, state, control, *, compute_energy=False):
         from nedo.state import History
 
-        if self.body_query is not None and self.robot_contact_response == "candidate-midpoint" and state.iteration == 2:
-            state.body_contact = self.body_query.query(
-                state.candidate, control.body_next, control.body_current, refit=False)
+        self.refresh_robot_contact(state, state.candidate, control, state.iteration)
         inputs = self.network_inputs(state, state.candidate)
         update, history = self.network_update(inputs)
         if self.trace_enabled:

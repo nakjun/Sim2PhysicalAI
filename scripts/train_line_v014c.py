@@ -193,7 +193,8 @@ def cloth_contact_terms(solver, state, current, proposal):
 
 def differentiable_window(episode, model, start, horizon, with_contacts, perturbation=None, *, diagnostics=None,
                           path_objective=None, path_weight=0., free_flight_weight=0., free_flight_frames=None,
-                          targets=None, position_weight=0., roll_in_steps=32, contact_weights=(.20, .12)):
+                          targets=None, position_weight=0., roll_in_steps=32, contact_weights=(.20, .12),
+                          robot_proposal_weight=0.):
     from nedo.state import History, State
     from nedo_compact import lift_step_scale
     from math import log
@@ -234,9 +235,12 @@ def differentiable_window(episode, model, start, horizon, with_contacts, perturb
         candidate = residual_backward(state.candidate, proxy)
         path = [pos, candidate] if path_objective is not None and frame in path_objective else None
         energy = candidate.new_zeros(())
+        proposal_contact = candidate.new_zeros(())
         free = (~fixed).clone()
         gradient = None
-        for _ in range(LEARNED_REFINEMENTS):
+        for iteration in range(LEARNED_REFINEMENTS):
+            if solver.refresh_robot_contact(state, candidate.detach(), command, iteration):
+                gradient = None
             if gradient is None:
                 inputs = solver.network_inputs(state, candidate.detach())
             else:
@@ -248,6 +252,18 @@ def differentiable_window(episode, model, start, horizon, with_contacts, perturb
                 step, proposal = lift_step_scale(step, proposal, minimum_scale)
             scale = proposal.log_scale.clamp_max(solver.max_log_scale)
             trial = solver.constrain(candidate + step[0] * (scale - proposal.log_scale).exp()[0], command)
+            if robot_proposal_weight and solver.body_query is not None:
+                with torch.no_grad():
+                    contact = solver.body_query.query(trial.detach(), command.body_next, command.body_current, refit=False)
+                    normals = contact.collision_normals[free].clone()
+                    anchors = contact.collision_points[free].clone()
+                    active = normals.square().sum(-1) > .5
+                # Optimization proposals live at the end-of-step robot pose. The
+                # physical moving-body segment is handled by the terminal loss.
+                start_gap = ((candidate[free, None] - anchors) * normals).sum(-1)
+                final_gap = ((trial[free, None] - anchors) * normals).sum(-1)
+                depth = (.0016 - torch.minimum(start_gap, final_gap)).relu() * 1000.
+                proposal_contact = proposal_contact + (depth.square() * active).sum() / ((depth.detach() > 0) & active).sum().clamp_min(1)
             gradient = solver.energy.gradient(trial.detach(), state.inertial, state.positions, state.body_contact,
                                               cloth_pairs=state.collision_snapshot.contacts)
             directions = gradient[free] / gradient[free].norm(dim=-1).mean().clamp_min(1e-6)
@@ -262,6 +278,7 @@ def differentiable_window(episode, model, start, horizon, with_contacts, perturb
         # Evaluate the accepted proposal while using the analytical energy gradient for backward.
         physical = energy / LEARNED_REFINEMENTS + (value.detach() / len(pos)).clamp_min(0.) * 1000.
         term = physical
+        term = term + robot_proposal_weight * proposal_contact / LEARNED_REFINEMENTS
         if with_contacts:
             end = None
             robot = candidate.new_zeros(())

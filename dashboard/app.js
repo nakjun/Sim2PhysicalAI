@@ -173,13 +173,36 @@ function showRun(data) {
   byId("data-label").textContent = official?.robot_episodes ? "Panda 학습 장면" : official ? "학습 의복" : "학습 데이터";
   byId("data-value").textContent = robot ? n.format(robot.prepared) : official?.robot_episodes ? n.format(official.robot_episodes) : official ? "15" : "58";
   byId("data-detail").textContent = robot ? `학습 ${robot.train} · 검증 ${robot.validation}` : official?.robot_episodes ? "기존 의복 15종 · VTO 모션 55개" : official ? "VTO 인체 모션 55개" : "41,188프레임 · 검증 7장면";
+  if (robot && data.version === "v0.14C-refinement") {
+    byId("data-detail").textContent = `학습 후보 ${robot.train} · 실제 사용 ${robot.seen_episodes} · 보류 ${robot.validation}`;
+  }
   const parameters = robot?.parameters ?? 29142;
   byId("parameter-value").textContent = n.format(parameters);
   byId("parameter-detail").textContent = `NeDO 113,574개 대비 ${(100 * (1 - parameters / 113574)).toFixed(1)}% 감소`;
   byId("results").hidden = Boolean(official);
   byId("rmse-results").hidden = !data.rmse;
+  byId("refinement-results").hidden = !data.refinement;
+  if (data.refinement) {
+    const replays = Object.values(data.refinement.replays);
+    byId("refinement-replays").textContent = replays.length
+      ? `${replays.length}/3 조작 재현성 검사 완료 · 최대 정점 편차 ${fmt(Math.max(...replays.map(row => row.max_difference_mm)), 6)} mm · 신경망 5회/스텝`
+      : "같은 프로세스와 독립 프로세스의 전체 궤적 일치 여부를 검사 중입니다.";
+    const rows = [];
+    for (const [name, checkpoints] of Object.entries(data.refinement.trials)) {
+      for (const [step, result] of Object.entries(checkpoints)) {
+        const cases = Object.values(result.cases);
+        const tr = make("tr");
+        const values = [name, step, fmt(cases.reduce((s, r) => s + r.rollout_mm, 0) / cases.length, 2),
+          cases.reduce((s, r) => s + r.self_paths, 0), cases.reduce((s, r) => s + r.robot_paths, 0),
+          result.regressions.length ? `${result.regressions.length}항목 악화 · 미채택` : "회귀 없음 · 최종 확인 필요"];
+        tr.append(...values.map(value => make("td", String(value))));
+        rows.push(tr);
+      }
+    }
+    byId("refinement-trials").replaceChildren(...rows);
+  }
   if (data.rmse) {
-    byId("rmse-before").textContent = data.version.startsWith("v0.16") ? "v0.14C" : "v0.15A";
+    byId("rmse-before").textContent = data.version.startsWith("v0.16") || data.version === "v0.14C-refinement" ? "v0.14C" : "v0.15A";
     byId("rmse-line").textContent = data.version;
     byId("rmse-final").textContent = `최종 ${data.version} / NeDO`;
     byId("rmse-scenes").replaceChildren(...Object.entries(data.rmse).map(([name, row]) => {
@@ -214,7 +237,7 @@ function showRun(data) {
     byId("counts").textContent = `속도 ${timed}/${total} · IPC ${audited}/${total} · GIF ${rendered}/${total}`;
   }
   byId("collision-heading").textContent = robot ? "위험 경로 천 / 로봇" : "교차 포즈 / 경로";
-  const extended = ["v0.15B", "v0.16", "v0.16B"].includes(data.version);
+  const extended = ["v0.15B", "v0.16", "v0.16B", "v0.14C-refinement"].includes(data.version);
   byId("motion-heading").textContent = extended ? `최종 RMSE v0.14C → ${data.version} / 정착 RMS` : robot ? "반복 위치 / 방향 편차" : "정착 RMS";
   byId("scenes").replaceChildren(...data.scenes.map(scene => {
     const tr = make("tr");

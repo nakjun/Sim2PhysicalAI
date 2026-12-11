@@ -12,7 +12,6 @@ import warp
 
 from benchmark_nedo_robot_compact import audit_solver_updates
 from check_nedo_fold import ipc
-from cloth_benchmark.newton_backend import replay
 from evaluate_nedo_endtoend import archive
 from nedo_compact import IterativeCloth, LEARNED_REFINEMENTS, load_optimizer
 from robot_cloth_contact import audit_robot_contact
@@ -63,6 +62,8 @@ def physical_reference(data, path):
     if path.is_file():
         saved = archive(path)
         return saved["positions"], saved["coarse"]
+    from cloth_benchmark.newton_backend import replay
+
     steps = len(data["time_s"]) - 1
     _, positions = replay(data, "vbd", REFERENCE_ITERATIONS, SUBSTEPS, steps, capture=True)
     _, coarse = replay(data, "vbd", CHECK_ITERATIONS, SUBSTEPS, steps, capture=True)

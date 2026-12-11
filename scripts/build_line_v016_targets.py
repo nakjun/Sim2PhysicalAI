@@ -9,7 +9,8 @@ from time import perf_counter
 import numpy as np
 import torch
 
-from evaluate_line_v015b import geometry, replay, SUBSTEPS
+from evaluate_line_v015b import geometry, SUBSTEPS
+from cloth_benchmark.newton_backend import replay
 from nedo_compact import ROOT
 from robot_cloth_contact import audit_robot_contact
 from run_nedo_robot_four_layer import audit_reference
