@@ -37,8 +37,10 @@ SCRATCH_VERSION = "v0.15A"
 SCRATCH_RUN = ROOT / "outputs" / "line-v015a"
 EXTENDED_VERSION = "v0.15B"
 JOINT_VERSION = "v0.16"
-LOCAL_TRAINING = {JOINT_VERSION: ROOT / "outputs" / "line-v016",
+ROBOT_SCRATCH_VERSION = "v0.16B"
+LOCAL_TRAINING = {ROBOT_SCRATCH_VERSION: ROOT / "outputs" / "line-v016b", JOINT_VERSION: ROOT / "outputs" / "line-v016",
                   EXTENDED_VERSION: ROOT / "outputs" / "line-v015b", SCRATCH_VERSION: SCRATCH_RUN}
+PHYSICAL_VALIDATION_VERSIONS = (EXTENDED_VERSION, JOINT_VERSION, ROBOT_SCRATCH_VERSION)
 ROBOT_CASES = {"robot-dangle": "한 점 매달기", "robot-square": "양팔 사각 천 접기"}
 NECK_LIFT = "robot-tshirt-neck-lift"
 NECK_LIFT_LABEL = "티셔츠 목둘레 들기·당기기"
@@ -156,7 +158,8 @@ def robot_training_state(run, version=ROBOT_VERSION):
     multi = (run / "stability" / "multi" / "status.json").is_file()
     full = (run / "full" / "status.json").is_file()
     training = run / "stability" / "multi" if multi else run / "stability" if stabilizing else run / "full" if full else run
-    tag = ("형상·천 접촉·로봇 접촉" if version == JOINT_VERSION else
+    tag = ("무작위 초기화 · 확장 Panda 조작" if version == ROBOT_SCRATCH_VERSION else
+           "형상·천 접촉·로봇 접촉" if version == JOINT_VERSION else
            "v0.15A에서 이어 학습" if version == EXTENDED_VERSION else "무작위 초기화" if scratch else
            "양팔 포함 안정화 탐색" if multi else "안정화 탐색" if stabilizing else "본학습" if full else "파일럿")
     status_path = training / "status.json"
@@ -186,7 +189,7 @@ def robot_training_state(run, version=ROBOT_VERSION):
     suite = run / "evaluation" if scratch else run / "stability" / "full-suite"
     previews = sorted((folder for folder in suite.glob("checkpoint-*")
                        if re.fullmatch(r"checkpoint-\d{4,}", folder.name) and (folder / "setup.json").is_file()),
-                      key=lambda folder: int(folder.name.removeprefix("checkpoint-")), reverse=True) if version in (EXTENDED_VERSION, JOINT_VERSION) else []
+                      key=lambda folder: int(folder.name.removeprefix("checkpoint-")), reverse=True) if version in PHYSICAL_VALIDATION_VERSIONS else []
     pickup = run / "stability" / "tshirt-neck-lift-final" / NECK_LIFT
     suite_active = (suite / "setup.json").is_file()
     pickup_ready = (pickup / "metrics.json").is_file() and (pickup / "gt_pred.gif").is_file()
@@ -215,7 +218,7 @@ def robot_training_state(run, version=ROBOT_VERSION):
             comparison = f"&checkpoint={checkpoint}" if checkpoint else ""
             settling = record.get("jitter", {}).get("methods", {}).get("student", {}).get("by_cutoff_hz", {})
             previous_rmse, previous_video = None, None
-            if version in (EXTENDED_VERSION, JOINT_VERSION) and record.get("mesh_sha256"):
+            if version in PHYSICAL_VALIDATION_VERSIONS and record.get("mesh_sha256"):
                 former_suite = "tshirt-neck-lift-final" if key == NECK_LIFT else "full-suite"
                 former = ROBOT_RUN / "stability" / former_suite / key
                 former_result = read_json(former / "metrics.json") or {}
@@ -265,11 +268,14 @@ def robot_training_state(run, version=ROBOT_VERSION):
     if scratch:
         config = read_json(run / "config.json") or {}
         train_count, validation_count = config.get("training", 0), config.get("validation", 0)
+        if version == ROBOT_SCRATCH_VERSION:
+            expansion = read_json(run / "robot-expansion.json") or {}
+            train_count += expansion.get("episodes", 0)
         prepared = train_count + validation_count
     phases = {"data": "MuJoCo 학습 데이터 준비 중", "training": "무증류 학습 중", "validation": "검증 장면 재생 중",
               "evaluation": "보류 장면 반복 평가 중", "rendering": "비교 GIF 생성 중", "complete": "학습·평가 완료",
               "error": "실행 오류 확인 중", "cancelled": "사용자 요청으로 학습 중지"}
-    if version == JOINT_VERSION:
+    if version in (JOINT_VERSION, ROBOT_SCRATCH_VERSION):
         phases["training"] = "물리 타깃 학습 중"
     phase = phases.get(status.get("phase"), phases["data"])
     if status.get("phase") in ("training", "validation"):
@@ -281,7 +287,7 @@ def robot_training_state(run, version=ROBOT_VERSION):
         rendered = sum(bool(scene["video"]) for scene in scenes)
         phase = f"전체 테스트 · 속도 {timed}/{count} · IPC {audited}/{count} · GIF {rendered}/{count}"
     rmse = ((read_json(run / "rmse-validation" / "summary.json") or {}).get("cases")
-            if version in (EXTENDED_VERSION, JOINT_VERSION) else None)
+            if version in PHYSICAL_VALIDATION_VERSIONS else None)
     activity = [line.partition(" · 누적 손실 ")[0] for line in status.get("activity", [])]
     return {"version": version, "phase": phase, "rmse": rmse,
             "errors": [status["error"]] if status.get("error") else [], "report": f"/report?run={version}",
@@ -544,7 +550,7 @@ class Handler(BaseHTTPRequestHandler):
             folder = LOCAL_TRAINING[run] / "evaluation"
             checkpoint = query.get("checkpoint", [None])[0]
             if checkpoint is not None:
-                if run not in (EXTENDED_VERSION, JOINT_VERSION) or not re.fullmatch(r"\d{4,}", checkpoint):
+                if run not in PHYSICAL_VALIDATION_VERSIONS or not re.fullmatch(r"\d{4,}", checkpoint):
                     return self.response(404, {"error": "요청한 체크포인트가 없습니다."})
                 folder /= f"checkpoint-{checkpoint}"
             video = folder / key / "gt_pred.gif"
@@ -568,7 +574,8 @@ class Handler(BaseHTTPRequestHandler):
             robot_report = next((name for name in ("line-v0.14c-full-suite.md", "line-v0.14c-stability.md",
                                                     "line-v0.14c.md", "line-v0.14c-training-guide.md")
                                  if (ROOT / "docs" / name).is_file()), "line-v0.14c-training-guide.md")
-            filename = ("line-v0.16.md" if local_version == JOINT_VERSION else
+            filename = ("line-v0.16b.md" if local_version == ROBOT_SCRATCH_VERSION else
+                        "line-v0.16.md" if local_version == JOINT_VERSION else
                         "line-v0.15b.md" if local_version == EXTENDED_VERSION else "line-v0.15a.md" if use_scratch else
                         robot_report if use_robot else "line-v0.14b.md" if use_official else
                         f"nedo-{self.server.run.name}-five-updates.md")

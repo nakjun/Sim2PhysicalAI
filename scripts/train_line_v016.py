@@ -16,6 +16,7 @@ from evaluate_nedo_endtoend import archive
 from nedo_compact import ROOT, FiveUpdateCloth, LEARNED_REFINEMENTS, load_optimizer
 from line_robot_optimizer import JointContactOptimizer
 from run_nedo_fold import sheet
+from run_nedo_robot_four_layer import blend, rounded_fold
 from train_line_v014c import (TrainingEpisode, atomic_json, differentiable_window, load_episode, save_pt,
                              trim_previous_log)
 from train_line_v015a import DATA, audit_validation, choose_window, prepare_windows
@@ -36,9 +37,10 @@ STAGES = (
 
 
 def model_payload(model, config):
+    features = "joint-local" if model.local_contact else "joint-gated" if model.gated_contact else "joint"
     return {"network": model.state_dict(), "config": config, "physical_iterations": LEARNED_REFINEMENTS,
             "minimum_step_m": model.minimum_step_m, "inertial_blend": model.inertial_blend,
-            "contact_features": "joint-gated" if model.gated_contact else "joint", "dat": False, "version": "v0.16"}
+            "contact_features": features, "dat": False, "version": "v0.16"}
 
 
 def initial_model(source):
@@ -104,14 +106,44 @@ def on_policy_pool(args, rows, model, stage, rng):
                                prepared=(sim, {"active_grasp": masks}, None))
         if fold.maximum_start >= 0 and 0 not in fold.events.values():
             pool.append(fold)
+    if stage["name"] == "closed_loop":
+        press = folded_contact_probe(args.data, model, stage["horizon"], rng)
+        if press.maximum_start >= 0 and 0 not in press.events.values():
+            pool.append(press)
     if not pool:
         raise RuntimeError("Could not build any finite free-running training window")
     return pool
 
 
+def folded_contact_probe(data, model, horizon, rng):
+    resolution = int(rng.choice((13, 15, 19)))
+    rest, faces, _ = sheet(resolution, float(rng.uniform(.31, .39)))
+    rest = rest.numpy()
+    allowance = float(rng.uniform(.0042, .0062))
+    initial = rounded_fold(rest, 0, np.pi, allowance, 0.).astype(np.float32)
+    time = np.arange(181) / 300.
+    lower = (rest[:, 0] == rest[:, 0].min()) & (np.abs(rest[:, 2]) > .08)
+    upper = (rest[:, 0] == rest[:, 0].max()) & (np.abs(rest[:, 2]) > .08)
+    masks = np.broadcast_to(lower | upper, (len(time), len(rest)))
+    targets = np.broadcast_to(initial, (len(time), *rest.shape)).copy()
+    press = blend(time, .03, .31)
+    targets[:, upper, 1] -= (.75 * initial[upper, 1])[None] * press[:, None]
+    targets[:, upper, 2] += .010 * blend(time, .23, .54)[:, None]
+    sim = FiveUpdateCloth(rest, faces.numpy(), targets, masks, model)
+    cloth = {"active_grasp": masks, "initial_positions": initial}
+    return prepare_windows(data, {"name": f"folded-layer-press-{resolution}"}, model, horizon, None, True,
+                           prepared=(sim, cloth, None))
+
+
 def select_hard_window(pool, horizon, rng, kind):
     cases = [(item, item.events[kind]) for item in pool if item.events.get(kind) in item.labels]
     if not cases:
+        if kind == "self":
+            near = [(item, frame) for item in pool for frame in item.near_self_contact
+                    if frame <= item.maximum_start + horizon]
+            if near:
+                item, frame = near[int(rng.integers(len(near)))]
+                return item, int(np.clip(frame - horizon // 2, 0, item.maximum_start)), "self_near"
         return choose_window(pool, horizon, rng)
     item, frame = cases[int(rng.integers(len(cases)))]
     return item, int(np.clip(frame - horizon // 2, 0, item.maximum_start)), kind
@@ -182,13 +214,18 @@ def train(args):
     resume_file = args.output / "resume.pt"
     config["contact_stage_backbone_lr_factor"] = .25
     config["gate_contact_from_update"] = args.updates[0] + 1
+    config["local_contact_from_update"] = sum(args.updates[:2]) + 1
     if config_file.is_file():
         stored = json.loads(config_file.read_text(encoding="utf-8"))
         if stored != config:
             legacy = {key: value for key, value in config.items()
-                      if key not in ("contact_stage_backbone_lr_factor", "gate_contact_from_update")}
-            if stored != legacy or not resume_file.is_file() or (
-                    torch.load(resume_file, weights_only=True, map_location="cpu")["step"] > args.updates[0]):
+                      if key not in ("contact_stage_backbone_lr_factor", "gate_contact_from_update",
+                                     "local_contact_from_update")}
+            gated = {key: value for key, value in config.items() if key != "local_contact_from_update"}
+            recorded_step = (torch.load(resume_file, weights_only=True, map_location="cpu")["step"]
+                             if resume_file.is_file() else -1)
+            if not ((stored == legacy and 0 <= recorded_step <= args.updates[0]) or
+                    (stored == gated and 0 <= recorded_step <= sum(args.updates[:2]) + 2)):
                 raise ValueError("The output contains a v0.16 run with different settings")
     atomic_json(config_file, config)
     if resume_file.is_file():
@@ -206,6 +243,23 @@ def train(args):
         optimizer.load_state_dict(resume["optimizer"])
     step, cumulative = resume.get("step", 0), resume.get("cumulative_loss", 0.)
     total = sum(args.updates)
+    contact_end = sum(args.updates[:2])
+    if step >= contact_end and not model.local_contact:
+        if step > contact_end + 2 or not (args.output / f"validation-{contact_end:04d}.json").is_file():
+            raise ValueError("The local contact stage must start from the validated contact milestone")
+        save_pt(args.output / f"resume-pre-local-{step:04d}.pt", resume)
+        if step > contact_end:
+            log = (args.output / "train.jsonl").read_text(encoding="utf-8").splitlines()
+            cumulative = next(row["cumulative_loss"] for row in map(json.loads, reversed(log))
+                              if row["step"] == contact_end)
+        baseline_model, _ = initial_model(args.source)
+        model.load_state_dict(baseline_model.state_dict())
+        model.gated_contact, model.local_contact = True, True
+        step = contact_end
+        optimizer.state.clear()
+        resume = model_payload(model, architecture) | {"step": step, "cumulative_loss": cumulative,
+                                                       "optimizer": optimizer.state_dict()}
+        save_pt(resume_file, resume)
     trim_previous_log(args.output / "train.jsonl", "joint", step)
     for stage_index, (stage, count) in enumerate(zip(STAGES, args.updates)):
         begin = sum(args.updates[:stage_index])
@@ -222,7 +276,13 @@ def train(args):
                 raise ValueError("Training and cached physical targets have different settings")
             atomic_json(stage_data, physical)
         references = reference_episodes(args.data, train_rows, args.targets, physical, model, stage["horizon"])
-        model.gated_contact = stage_index > 0
+        model.gated_contact, model.local_contact = stage_index > 0, stage_index == 2
+        if model.local_contact and step < begin:
+            baseline_model, _ = initial_model(args.source)
+            model.load_state_dict(baseline_model.state_dict())
+            optimizer.state.clear()
+        for parameter in base_parameters:
+            parameter.requires_grad_(not model.local_contact)
         optimizer.param_groups[0]["lr"] = stage["rate"] * (config["contact_stage_backbone_lr_factor"] if stage_index else 1.)
         optimizer.param_groups[1]["lr"] = 4. * stage["rate"]
         for update in range(max(step, begin) + 1, end + 1):
@@ -234,6 +294,7 @@ def train(args):
                 collector.minimum_step_m, collector.inertial_blend = model.minimum_step_m, model.inertial_blend
                 collector.physical_iterations = LEARNED_REFINEMENTS
                 collector.gated_contact = model.gated_contact
+                collector.local_contact = model.local_contact
                 pool = on_policy_pool(args, train_rows, collector, stage, np.random.default_rng(args.seed + block))
                 if resume.get("pool_block") != block:
                     resume.update(pool_block=block, pool_weights={k: v.detach().cpu().clone()

@@ -13,6 +13,7 @@ SELF_CONTACT_CHANNELS = 8
 
 class RobotContactOptimizer(LearnedOptimizer):
     contact_channels = CONTACT_CHANNELS
+    local_contact = False
 
     def __init__(self, **config):
         super().__init__(**config)
@@ -23,13 +24,16 @@ class RobotContactOptimizer(LearnedOptimizer):
         features, raw = node_features(gradient=gradient, history=history, pinned=pinned)
         dtype = self.input_encoder[0].weight.dtype
         hidden = self.input_encoder(features.flatten(0, 1).to(dtype))
-        if robot_features is not None:
-            hidden = hidden + self.contact_encoder(self.contact_input(robot_features).to(dtype))
+        contact = self.contact_encoder(self.contact_input(robot_features).to(dtype)) if robot_features is not None else None
+        if contact is not None and not self.local_contact:
+            hidden = hidden + contact
         for block in self.blocks:
             hidden = block(hidden, graph)
-        hidden = self.output_norm(hidden).reshape(*gradient.shape[:2], -1)
-        direction = self.direction_head(hidden).tanh()
-        adjustment = self.scale_controller(hidden.mean(dim=1, keepdim=True))
+        base_hidden = self.output_norm(hidden).reshape(*gradient.shape[:2], -1)
+        direction_input = (self.output_norm(hidden + contact).reshape_as(base_hidden)
+                           if contact is not None and self.local_contact else base_hidden)
+        direction = self.direction_head(direction_input).tanh()
+        adjustment = self.scale_controller(base_hidden.mean(dim=1, keepdim=True))
         scale = (history.log_scale + adjustment.to(history.log_scale.dtype)).clamp_min(MIN_LOG_SCALE)
         update = scale.exp() * direction
         return update, History(raw, update, scale)

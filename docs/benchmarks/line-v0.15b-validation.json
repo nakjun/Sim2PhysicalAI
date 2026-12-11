@@ -1,0 +1,451 @@
+{
+  "config": {
+    "version": "v0.15B",
+    "initialization": "LiNE v0.15A",
+    "seed": 152,
+    "updates": [
+      64,
+      128,
+      192
+    ],
+    "dataset_sha256": "17017944a41538d0ee58b5fa4e5172376cc0375022b47aef05e05df20f1b79a9",
+    "training": 88,
+    "validation": 24,
+    "selection_episodes": [
+      "hang-release-validation-00-00",
+      "handoff-validation-00-00",
+      "sequential-fold-validation-00-00"
+    ],
+    "teacher_checkpoints": 0,
+    "teacher_position_targets": 0,
+    "dat": false,
+    "calls_per_step": 5,
+    "stage_specs": [
+      [
+        "physics",
+        6,
+        256,
+        2e-05,
+        0.0
+      ],
+      [
+        "contact",
+        8,
+        560,
+        1e-05,
+        0.08
+      ],
+      [
+        "swept",
+        12,
+        null,
+        5e-06,
+        0.15
+      ]
+    ],
+    "pool_refresh": 32,
+    "accumulation": 4,
+    "inertial_blend": 0.95,
+    "initial_checkpoint_sha256": "1a8be1095144db6f732ae252315dbf1dc95b7fa4c0960143aee56ee451cc66f4",
+    "free_flight_weight": 2.0,
+    "free_flight_start_after": 192
+  },
+  "reference": {
+    "solver": "Newton VBD",
+    "iterations": 32,
+    "check_iterations": 16,
+    "substeps": 2
+  },
+  "gpu": "NVIDIA GeForce RTX 3070 Laptop GPU",
+  "torch_version": "2.14.1+cu126",
+  "warp_version": "1.19.0",
+  "nedo10_sha256": "2be06733c735120e89ad008b1a79e216290a3026db9b83d5cb6389e06b3c498f",
+  "candidate_sha256": {
+    "64": "ed74d4a6efb3b91a9f701719a14eeb5b0b37501bf1145fa1658d6986cff93c72",
+    "192": "26b167a6e784749324dc57065d5c4f21fcb4231559b991e1ea022f6992b3a7ea",
+    "384": "c4a22cb3e1650bdf13ffb628609007dd80ed5d81630c3067603d0a4be23dad27"
+  },
+  "selection": {
+    "64": {
+      "cases": {
+        "hang-release-validation-00-00": {
+          "rollout_mm": 71.13926937112942,
+          "final_mm": 208.1168326252745,
+          "self_poses": 0,
+          "self_paths": 0,
+          "robot_paths": 0,
+          "grasp_peak_mm": 0.0
+        },
+        "handoff-validation-00-00": {
+          "rollout_mm": 66.21848932987946,
+          "final_mm": 171.6668644239694,
+          "self_poses": 0,
+          "self_paths": 0,
+          "robot_paths": 488,
+          "grasp_peak_mm": 0.0
+        },
+        "sequential-fold-validation-00-00": {
+          "rollout_mm": 202.96355993372927,
+          "final_mm": 242.08667390778385,
+          "self_poses": 0,
+          "self_paths": 0,
+          "robot_paths": 173,
+          "grasp_peak_mm": 0.0
+        }
+      },
+      "score": [
+        0,
+        0,
+        113.44043954491273,
+        207.29012365234257
+      ]
+    },
+    "192": {
+      "cases": {
+        "hang-release-validation-00-00": {
+          "rollout_mm": 60.415010635952434,
+          "final_mm": 168.04074632093068,
+          "self_poses": 0,
+          "self_paths": 0,
+          "robot_paths": 0,
+          "grasp_peak_mm": 0.0
+        },
+        "handoff-validation-00-00": {
+          "rollout_mm": 53.83107847239252,
+          "final_mm": 147.74025662329888,
+          "self_poses": 0,
+          "self_paths": 0,
+          "robot_paths": 450,
+          "grasp_peak_mm": 0.0
+        },
+        "sequential-fold-validation-00-00": {
+          "rollout_mm": 168.648368032311,
+          "final_mm": 153.4703987790946,
+          "self_poses": 0,
+          "self_paths": 0,
+          "robot_paths": 124,
+          "grasp_peak_mm": 0.0
+        }
+      },
+      "score": [
+        0,
+        0,
+        94.29815238021865,
+        156.41713390777474
+      ]
+    },
+    "384": {
+      "cases": {
+        "hang-release-validation-00-00": {
+          "rollout_mm": 61.755953304786985,
+          "final_mm": 137.77499488424806,
+          "self_poses": 0,
+          "self_paths": 0,
+          "robot_paths": 0,
+          "grasp_peak_mm": 0.0
+        },
+        "handoff-validation-00-00": {
+          "rollout_mm": 61.559005691517854,
+          "final_mm": 161.52905743198738,
+          "self_poses": 0,
+          "self_paths": 0,
+          "robot_paths": 398,
+          "grasp_peak_mm": 0.0
+        },
+        "sequential-fold-validation-00-00": {
+          "rollout_mm": 138.4385895998844,
+          "final_mm": 73.732055432205,
+          "self_poses": 0,
+          "self_paths": 0,
+          "robot_paths": 83,
+          "grasp_peak_mm": 0.0
+        }
+      },
+      "score": [
+        0,
+        0,
+        87.25118286539642,
+        124.34536924948016
+      ]
+    }
+  },
+  "cases": {
+    "hang-release-validation-00-00": {
+      "split": "selection",
+      "vertices": 100,
+      "steps": 454,
+      "vbd_resolution_difference": {
+        "rollout_mm": 0.07665767697264622,
+        "final_mm": 0.15299400268408545
+      },
+      "vbd_audit": {
+        "self_poses": 0,
+        "self_paths": 0,
+        "robot_paths": 0,
+        "grasp_peak_mm": 0.0
+      },
+      "methods": {
+        "before": {
+          "rollout_mm": 56.94527504059024,
+          "final_mm": 164.29815379485026,
+          "self_poses": 0,
+          "self_paths": 0,
+          "robot_paths": 0,
+          "grasp_peak_mm": 0.0
+        },
+        "line": {
+          "rollout_mm": 61.58768396713496,
+          "final_mm": 138.2866762876677,
+          "self_poses": 0,
+          "self_paths": 0,
+          "robot_paths": 0,
+          "grasp_peak_mm": 0.0,
+          "self_accepted_paths": 0,
+          "accepted_paths_checked": 2724,
+          "traced_final_mm": 137.13654667576384
+        },
+        "nedo10": {
+          "rollout_mm": 44.54161134612858,
+          "final_mm": 95.92324441275201,
+          "self_poses": 0,
+          "self_paths": 0,
+          "robot_paths": 0,
+          "grasp_peak_mm": 0.0
+        }
+      },
+      "meets_nedo_rmse": false
+    },
+    "handoff-validation-00-00": {
+      "split": "selection",
+      "vertices": 100,
+      "steps": 675,
+      "vbd_resolution_difference": {
+        "rollout_mm": 0.010178927798346688,
+        "final_mm": 0.037654672432337034
+      },
+      "vbd_audit": {
+        "self_poses": 0,
+        "self_paths": 0,
+        "robot_paths": 0,
+        "grasp_peak_mm": 0.0
+      },
+      "methods": {
+        "before": {
+          "rollout_mm": 51.73815209872421,
+          "final_mm": 148.73574877097238,
+          "self_poses": 0,
+          "self_paths": 0,
+          "robot_paths": 486,
+          "grasp_peak_mm": 0.0
+        },
+        "line": {
+          "rollout_mm": 59.31872093185063,
+          "final_mm": 157.06648135827788,
+          "self_poses": 0,
+          "self_paths": 0,
+          "robot_paths": 389,
+          "grasp_peak_mm": 0.0,
+          "self_accepted_paths": 0,
+          "accepted_paths_checked": 4050,
+          "traced_final_mm": 156.1126063627824
+        },
+        "nedo10": {
+          "rollout_mm": 8.372407839290204,
+          "final_mm": 34.320745248330994,
+          "self_poses": 0,
+          "self_paths": 0,
+          "robot_paths": 508,
+          "grasp_peak_mm": 0.0
+        }
+      },
+      "meets_nedo_rmse": false
+    },
+    "sequential-fold-validation-00-00": {
+      "split": "selection",
+      "vertices": 100,
+      "steps": 775,
+      "vbd_resolution_difference": {
+        "rollout_mm": 7.475229362476297,
+        "final_mm": 19.318035711035343
+      },
+      "vbd_audit": {
+        "self_poses": 13,
+        "self_paths": 14,
+        "robot_paths": 221,
+        "grasp_peak_mm": 0.0
+      },
+      "methods": {
+        "before": {
+          "rollout_mm": 171.8428776015819,
+          "final_mm": 158.54240819654,
+          "self_poses": 0,
+          "self_paths": 0,
+          "robot_paths": 111,
+          "grasp_peak_mm": 0.0
+        },
+        "line": {
+          "rollout_mm": 140.2362457114751,
+          "final_mm": 69.89832836870778,
+          "self_poses": 25,
+          "self_paths": 26,
+          "robot_paths": 79,
+          "grasp_peak_mm": 0.0,
+          "self_accepted_paths": 0,
+          "accepted_paths_checked": 4650,
+          "traced_final_mm": 67.39664304998828
+        },
+        "nedo10": {
+          "rollout_mm": 55.45897616369265,
+          "final_mm": 80.99115045777198,
+          "self_poses": 0,
+          "self_paths": 0,
+          "robot_paths": 244,
+          "grasp_peak_mm": 123.97065734863281
+        }
+      },
+      "meets_nedo_rmse": false
+    },
+    "hang-release-validation-01-03": {
+      "split": "confirmation",
+      "vertices": 591,
+      "steps": 455,
+      "vbd_resolution_difference": {
+        "rollout_mm": 11.661533038575973,
+        "final_mm": 17.472467948487193
+      },
+      "vbd_audit": {
+        "self_poses": 0,
+        "self_paths": 0,
+        "robot_paths": 0,
+        "grasp_peak_mm": 0.0
+      },
+      "methods": {
+        "before": {
+          "rollout_mm": 94.78929423565046,
+          "final_mm": 155.93784401565475,
+          "self_poses": 0,
+          "self_paths": 0,
+          "robot_paths": 0,
+          "grasp_peak_mm": 0.0
+        },
+        "line": {
+          "rollout_mm": 170.17093218814364,
+          "final_mm": 170.5413690587031,
+          "self_poses": 0,
+          "self_paths": 0,
+          "robot_paths": 0,
+          "grasp_peak_mm": 0.0,
+          "self_accepted_paths": 0,
+          "accepted_paths_checked": 2730,
+          "traced_final_mm": 170.9126716029021
+        },
+        "nedo10": {
+          "rollout_mm": 36.607960370143054,
+          "final_mm": 114.06105583409023,
+          "self_poses": 0,
+          "self_paths": 0,
+          "robot_paths": 0,
+          "grasp_peak_mm": 0.0
+        }
+      },
+      "meets_nedo_rmse": false
+    },
+    "handoff-validation-01-03": {
+      "split": "confirmation",
+      "vertices": 654,
+      "steps": 667,
+      "vbd_resolution_difference": {
+        "rollout_mm": 6.6227469663515635,
+        "final_mm": 18.77834382583116
+      },
+      "vbd_audit": {
+        "self_poses": 0,
+        "self_paths": 0,
+        "robot_paths": 0,
+        "grasp_peak_mm": 0.0
+      },
+      "methods": {
+        "before": {
+          "rollout_mm": 100.84198499522655,
+          "final_mm": 264.9105449134017,
+          "self_poses": 0,
+          "self_paths": 0,
+          "robot_paths": 0,
+          "grasp_peak_mm": 0.0
+        },
+        "line": {
+          "rollout_mm": 240.04110108161376,
+          "final_mm": 475.7676824014397,
+          "self_poses": 0,
+          "self_paths": 0,
+          "robot_paths": 0,
+          "grasp_peak_mm": 0.0,
+          "self_accepted_paths": 0,
+          "accepted_paths_checked": 4002,
+          "traced_final_mm": 475.1362932949808
+        },
+        "nedo10": {
+          "rollout_mm": 46.06335445464101,
+          "final_mm": 138.59124121595116,
+          "self_poses": 0,
+          "self_paths": 0,
+          "robot_paths": 0,
+          "grasp_peak_mm": 0.0
+        }
+      },
+      "meets_nedo_rmse": false
+    },
+    "sequential-fold-validation-01-03": {
+      "split": "confirmation",
+      "vertices": 256,
+      "steps": 702,
+      "vbd_resolution_difference": {
+        "rollout_mm": 94.15283793759922,
+        "final_mm": 88.12743810608477
+      },
+      "vbd_audit": {
+        "self_poses": 390,
+        "self_paths": 390,
+        "robot_paths": 156,
+        "grasp_peak_mm": 0.0
+      },
+      "methods": {
+        "before": {
+          "rollout_mm": 187.97359618354847,
+          "final_mm": 238.1384299191029,
+          "self_poses": 0,
+          "self_paths": 0,
+          "robot_paths": 131,
+          "grasp_peak_mm": 0.0
+        },
+        "line": {
+          "rollout_mm": 177.30924094952434,
+          "final_mm": 157.0687492325591,
+          "self_poses": 19,
+          "self_paths": 20,
+          "robot_paths": 22,
+          "grasp_peak_mm": 0.0,
+          "self_accepted_paths": 2,
+          "accepted_paths_checked": 4212,
+          "traced_final_mm": 152.17584343855935
+        },
+        "nedo10": {
+          "rollout_mm": 94.04808936856074,
+          "final_mm": 73.72502200452782,
+          "self_poses": 0,
+          "self_paths": 0,
+          "robot_paths": 158,
+          "grasp_peak_mm": 153.45315551757812
+        }
+      },
+      "meets_nedo_rmse": false
+    }
+  },
+  "selected_step": 384,
+  "checkpoint_sha256": "c4a22cb3e1650bdf13ffb628609007dd80ed5d81630c3067603d0a4be23dad27",
+  "passes": {
+    "selection": 0,
+    "confirmation": 0
+  },
+  "quality_complete": true
+}

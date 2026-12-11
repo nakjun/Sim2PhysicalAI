@@ -62,6 +62,7 @@ class EpisodeWindows:
     events: dict
     labels: dict
     free_flight_starts: np.ndarray
+    near_self_contact: np.ndarray
 
 
 def crossing_labels(mesh, start, end, broad, ccd, movable):
@@ -128,9 +129,11 @@ def prepare_windows(root, row, reference, horizon, limit, swept, *, prepared=Non
     sim, cloth, collider = load_episode(root, row, reference) if prepared is None else prepared
     solver = sim.solver
     rest = solver.model.rest
-    state = State(rest.clone(), torch.zeros_like(rest), history=reference.initial_history(rest[None]))
+    initial = rest if "initial_positions" not in cloth else torch.as_tensor(
+        cloth["initial_positions"], dtype=rest.dtype, device=rest.device)
+    state = State(initial.clone(), torch.zeros_like(initial), history=reference.initial_history(initial[None]))
     states = {0: (state.positions.clone(), state.velocity.clone(), state.history.clone())}
-    positions, nearby = [state.positions.clone()], []
+    positions, nearby, self_gaps = [state.positions.clone()], [], []
     controls = sim.controls if limit is None else sim.controls[:limit]
     for frame, control in enumerate(controls, 1):
         _, command = configure_step(solver, control)
@@ -141,6 +144,8 @@ def prepare_windows(root, row, reference, horizon, limit, swept, *, prepared=Non
             contact = state.body_contact
             gap = ((state.candidate[:, None] - contact.collision_points) * contact.collision_normals).sum(-1)
             nearby.append((frame, gap.amin()))
+        if frame % 8 == 0 and getattr(reference, "joint_contact", False):
+            self_gaps.append((frame, solver.joint_features[:, 20].amin()))
         solver.finish(state)
         if swept:
             positions.append(state.positions.clone())
@@ -157,7 +162,8 @@ def prepare_windows(root, row, reference, horizon, limit, swept, *, prepared=Non
     free = ~sim.masks.any(axis=1)
     eligible = np.flatnonzero(np.convolve(free, np.ones(horizon + 1, dtype=int), mode="valid") == horizon + 1)
     free_flight_starts = eligible[eligible <= maximum_start]
-    return EpisodeWindows(row, episode, maximum_start, np.r_[near, switches], events, labels, free_flight_starts)
+    near_self = np.array([frame for frame, gap in self_gaps if float(gap) < .50], dtype=int)
+    return EpisodeWindows(row, episode, maximum_start, np.r_[near, switches], events, labels, free_flight_starts, near_self)
 
 
 def collect_pool(root, rows, model, reference_payload, stage, refresh_seed, groups):

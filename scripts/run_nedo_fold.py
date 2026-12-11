@@ -206,7 +206,11 @@ class FoldTrace:
         self.robot_contact_response = "committed"
 
     def initial_candidate(self, positions, inertial, control):
-        return self.constrain(positions.lerp(inertial, self.inertial_blend), control)
+        proposal = positions.lerp(inertial, self.inertial_blend)
+        if getattr(self.network, "gravity_seed", False):
+            physics = self.model.config
+            proposal[:, 1] -= physics.gravity * physics.dt ** 2
+        return self.constrain(proposal, control)
 
     def prepare(self, state, control):
         if not self.start_from_committed:

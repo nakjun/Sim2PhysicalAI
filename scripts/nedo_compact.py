@@ -25,10 +25,11 @@ def load_optimizer(checkpoint, device="cuda"):
     if state.get("contact_features"):
         from line_robot_optimizer import JointContactOptimizer, RobotContactOptimizer
 
-        optimizer = JointContactOptimizer if state["contact_features"] in ("joint", "joint-gated") else RobotContactOptimizer
+        optimizer = JointContactOptimizer if state["contact_features"] in (
+            "joint", "joint-gated", "joint-local") else RobotContactOptimizer
         network = optimizer(**state["config"])
-        if state["contact_features"] == "joint-gated":
-            network.gated_contact = True
+        network.gated_contact = state["contact_features"] in ("joint-gated", "joint-local")
+        network.local_contact = state["contact_features"] == "joint-local"
     else:
         network = LearnedOptimizer(**state["config"])
     network = network.to(device).eval()
@@ -39,6 +40,7 @@ def load_optimizer(checkpoint, device="cuda"):
     network.minimum_step_m = minimum
     network.physical_iterations = state.get("physical_iterations")
     network.inertial_blend = float(state.get("inertial_blend", 0.))
+    network.gravity_seed = bool(state.get("gravity_seed", False))
     if not 0. <= network.inertial_blend <= 1.:
         raise ValueError("The inertial blend must be within [0, 1]")
     network.robot_contact_response = state.get("robot_contact_response", "committed")

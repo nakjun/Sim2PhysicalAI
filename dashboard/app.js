@@ -177,7 +177,7 @@ function showRun(data) {
   byId("results").hidden = Boolean(official);
   byId("rmse-results").hidden = !data.rmse;
   if (data.rmse) {
-    byId("rmse-before").textContent = data.version === "v0.16" ? "v0.14C" : "v0.15A";
+    byId("rmse-before").textContent = data.version.startsWith("v0.16") ? "v0.14C" : "v0.15A";
     byId("rmse-line").textContent = data.version;
     byId("rmse-final").textContent = `최종 ${data.version} / NeDO`;
     byId("rmse-scenes").replaceChildren(...Object.entries(data.rmse).map(([name, row]) => {
@@ -212,7 +212,7 @@ function showRun(data) {
     byId("counts").textContent = `속도 ${timed}/${total} · IPC ${audited}/${total} · GIF ${rendered}/${total}`;
   }
   byId("collision-heading").textContent = robot ? "위험 경로 천 / 로봇" : "교차 포즈 / 경로";
-  const extended = ["v0.15B", "v0.16"].includes(data.version);
+  const extended = ["v0.15B", "v0.16", "v0.16B"].includes(data.version);
   byId("motion-heading").textContent = extended ? `최종 RMSE v0.14C → ${data.version} / 정착 RMS` : robot ? "반복 위치 / 방향 편차" : "정착 RMS";
   byId("scenes").replaceChildren(...data.scenes.map(scene => {
     const tr = make("tr");

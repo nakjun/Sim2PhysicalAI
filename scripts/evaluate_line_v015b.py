@@ -81,7 +81,7 @@ def inspect_trajectory(positions, inputs, robot):
 
 def measure_line(data, row, model, inputs, robot, reference, *, full=False):
     sim, _, _ = load_episode(data, row, model)
-    result = measure(sim, model, LEARNED_REFINEMENTS, inputs, robot, reference, full=full)
+    result = measure(sim, model, LEARNED_REFINEMENTS, inputs, robot, reference)
     if full:
         _, (traced, updates) = sim.run(model, trace=True, capture_update=True)
         result["self_accepted_paths"] = len(audit_solver_updates(updates, sim.rest, sim.faces, sim.edges)
@@ -91,21 +91,28 @@ def measure_line(data, row, model, inputs, robot, reference, *, full=False):
     return result
 
 
-def measure(sim, model, iterations, inputs, robot, reference, *, full):
-    metrics = {}
-    if full:
-        controls = sim.controls
-        sim.controls = controls[:60]
-        sim.run(model, iterations, capture_update=True)
-        sim.controls = controls
-        samples, totals = [], []
-        for _ in range(3):
-            elapsed, _ = sim.run(model, iterations, capture_update=True)
-            samples.append(float(np.quantile(elapsed, .95)))
-            totals.append(float(elapsed.sum()))
-        metrics.update(p95_ms=float(np.median(samples)), p95_ms_replays=samples, total_ms_replays=totals)
+def measure_timings(sim, model, iterations):
+    controls = sim.controls
+    sim.controls = controls[:60]
+    sim.run(model, iterations, capture_update=True)
+    sim.controls = controls
+    samples, totals = [], []
+    for _ in range(3):
+        elapsed, _ = sim.run(model, iterations, capture_update=True)
+        samples.append(float(np.quantile(elapsed, .95)))
+        totals.append(float(elapsed.sum()))
+    return {"p95_ms": float(np.median(samples)), "p95_ms_replays": samples, "total_ms_replays": totals}
+
+
+def measure(sim, model, iterations, inputs, robot, reference):
     positions = capture_rollout(sim, model, iterations, capture_update=True)
-    return metrics | deformed_rmse(positions, reference, sim.masks) | inspect_trajectory(positions, inputs, robot)
+    return deformed_rmse(positions, reference, sim.masks) | inspect_trajectory(positions, inputs, robot)
+
+
+def nedo_baseline(inputs):
+    motion = inputs["body_positions"], inputs["body_faces"]
+    return IterativeCloth(*(inputs[key] for key in ("rest", "faces", "targets", "masks")),
+                          body_motion=motion, body_surface_contacts=True)
 
 
 def validation_split(rows):
@@ -145,9 +152,9 @@ def prepare_case(args, row, evaluation, split):
 def evaluate(args):
     config = json.loads((args.run / "config.json").read_text(encoding="utf-8"))
     version = config["version"]
-    if version not in ("v0.15B", "v0.16") or config["teacher_position_targets"] or config["teacher_checkpoints"]:
+    if version not in ("v0.15B", "v0.16", "v0.16B") or config["teacher_position_targets"] or config["teacher_checkpoints"]:
         raise ValueError("This evaluation expects LiNE weights trained without NeDO supervision")
-    joint = version == "v0.16"
+    joint = version.startswith("v0.16")
     manifest = args.data / "dataset.json"
     if sha256(manifest.read_bytes()).hexdigest() != config["dataset_sha256"]:
         raise ValueError("Training and validation dataset manifests differ")
@@ -186,7 +193,7 @@ def evaluate(args):
         baseline_path = BASE
     before = load_optimizer(baseline_path)
     parameters = 30294 if joint else 29142
-    variant = "joint" if joint else "scratch"
+    variant = "scratch-robot" if version == "v0.16B" else "joint" if joint else "scratch"
 
     def status(phase, activity):
         atomic_json(args.run / "status.json", {"phase": phase, "variant": variant, "total": steps[-1],
@@ -218,17 +225,6 @@ def evaluate(args):
     report["selected_step"] = chosen
     report["checkpoint_sha256"] = sha256(checkpoints[chosen].read_bytes()).hexdigest()
     line = load_optimizer(checkpoints[chosen])
-    if not joint:
-        other_run = args.run.with_name("line-v016") / "training-pid.json"
-        while other_run.is_file():
-            try:
-                pid = json.loads(other_run.read_text(encoding="utf-8"))["pid"]
-            except (OSError, ValueError):
-                break
-            if not Path(f"/proc/{pid}").exists():
-                break
-            status("validation", "v0.16 학습과 분리해 GPU 지연시간 측정 대기")
-            sleep(15)
     for row in selection + confirmation:
         name = row["name"]
         if cases.get(name, {}).get("methods"):
@@ -241,10 +237,7 @@ def evaluate(args):
             (inputs, robot, reference), cases[name] = prepare_case(args, row, evaluation, "confirmation")
         earlier = measure_line(args.data, row, before, inputs, robot, reference)
         current = measure_line(args.data, row, line, inputs, robot, reference, full=True)
-        motion = inputs["body_positions"], inputs["body_faces"]
-        nedo = IterativeCloth(*(inputs[key] for key in ("rest", "faces", "targets", "masks")),
-                             body_motion=motion, body_surface_contacts=True)
-        baseline = measure(nedo, None, NEURAL_BASELINE_ITERATIONS, inputs, robot, reference, full=True)
+        baseline = measure(nedo_baseline(inputs), None, NEURAL_BASELINE_ITERATIONS, inputs, robot, reference)
         cases[name]["methods"] = {"before": earlier, "line": current, "nedo10": baseline}
         cases[name]["meets_nedo_rmse"] = all(current[key] <= baseline[key] for key in ("rollout_mm", "final_mm"))
         if joint:
@@ -255,7 +248,35 @@ def evaluate(args):
               f"({perf_counter() - started:.0f} seconds)", flush=True)
     report["passes"] = {split: sum(row["meets_nedo_rmse"] for row in cases.values() if row["split"] == split)
                         for split in ("selection", "confirmation")}
+    report["quality_complete"] = True
     atomic_json(path, report)
+    def training_is_active():
+        for folder in ("line-v016", "line-v016b"):
+            other_run = RUN.with_name(folder)
+            if other_run.resolve() == args.run.resolve():
+                continue
+            try:
+                pid = json.loads((other_run / "training-pid.json").read_text(encoding="utf-8"))["pid"]
+            except (OSError, ValueError):
+                continue
+            if Path(f"/proc/{pid}").exists():
+                return True
+        return False
+
+    while training_is_active():
+        status("validation", "품질 계측 완료 · 다른 학습 종료 뒤 지연시간 측정")
+        sleep(15)
+    for row in selection + confirmation:
+        name = row["name"]
+        methods = cases[name]["methods"]
+        if "p95_ms" in methods["line"] and "p95_ms" in methods["nedo10"]:
+            continue
+        status("evaluation", f"단독 GPU 스텝 지연시간 · {name}")
+        inputs, _ = geometry(args.data, row)
+        sim, _, _ = load_episode(args.data, row, line)
+        methods["line"].update(measure_timings(sim, line, LEARNED_REFINEMENTS))
+        methods["nedo10"].update(measure_timings(nedo_baseline(inputs), None, NEURAL_BASELINE_ITERATIONS))
+        atomic_json(path, report)
     status("complete", f"추가 학습 {steps[-1]}회 · 검증 후보 {chosen}회")
 
 

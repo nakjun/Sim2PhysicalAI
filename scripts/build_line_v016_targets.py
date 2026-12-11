@@ -24,13 +24,13 @@ EPISODES = ("hang-release-train-00-00", "handoff-train-00-00", "sequential-fold-
             "hang-release-train-02-04", "handoff-train-03-06", "sequential-fold-train-03-06")
 
 
-def generate(data, output):
+def generate(data, output, names=EPISODES):
     manifest = data / "dataset.json"
     episodes = json.loads(manifest.read_text(encoding="utf-8"))["episodes"]
     train = {row["name"]: row for row in episodes if row["split"] == "train"}
     output.mkdir(parents=True, exist_ok=True)
     config = {"solver": "Newton VBD", "iterations": ITERATIONS, "substeps": SUBSTEPS,
-              "dataset_sha256": sha256(manifest.read_bytes()).hexdigest(), "episodes": list(EPISODES)}
+              "dataset_sha256": sha256(manifest.read_bytes()).hexdigest(), "episodes": list(names)}
     report = output / "manifest.json"
     if report.is_file():
         summary = json.loads(report.read_text(encoding="utf-8"))
@@ -38,7 +38,7 @@ def generate(data, output):
             raise ValueError("Cached physical targets have a different dataset or solver configuration")
     else:
         summary = {"config": config, "results": {}}
-    for name in EPISODES:
+    for name in names:
         target = output / f"{name}.npz"
         if target.is_file() and name in summary["results"]:
             continue
@@ -65,9 +65,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data", type=Path, default=DATA)
     parser.add_argument("--output", type=Path, default=OUTPUT / "physical-targets")
+    parser.add_argument("--episodes", nargs="+", default=EPISODES)
     args = parser.parse_args()
     torch.set_num_threads(1)
-    generate(args.data, args.output)
+    generate(args.data, args.output, args.episodes)
 
 
 if __name__ == "__main__":

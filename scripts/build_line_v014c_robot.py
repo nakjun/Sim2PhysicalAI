@@ -39,21 +39,29 @@ def schedule(stage, family, split):
         desired[:, 0, 2] += rng.uniform(.065, .105) * blend(t, .17, .74)
         desired[:, 0, 0] += side * rng.uniform(.05, .11) * blend(t, .42, 1.02)
         active[:, 0] = t < 1.43
+        if split == "train" and family >= 4:
+            desired[:, 0, 0] -= side * rng.uniform(.025, .050) * blend(t, .90, 1.37)
+            if family % 2 == 0:
+                active[:, 0] = True
     elif stage == 1:
         desired[:, :, 2] += rng.uniform(.055, .085) * blend(t, .17, .76)[:, None]
         desired[:, 0, 0] += side * .055 * blend(t, .50, 1.27)
         desired[:, 1, 2] += .025 * blend(t, .80, 1.40)
         active[:, 0] = t < 1.55
+        if split == "train" and family >= 4:
+            desired[:, 1, 0] -= side * rng.uniform(.025, .050) * blend(t, .71, 1.48)
+            active[:, 0] = t < rng.uniform(1.32, 1.68)
     else:
         # Opposing arms carry successive corners across the material center.
+        delay = rng.uniform(-.10, .12) if split == "train" and family >= 4 else 0.
         a = rng.uniform(1.95, 2.28) * blend(t, .20, 1.06)
-        b = rng.uniform(1.82, 2.18) * blend(t, 1.27, 2.22)
+        b = rng.uniform(1.82, 2.18) * blend(t, 1.27 + delay, 2.22 + delay)
         desired[:, 0, 1] = span * np.cos(a)
         desired[:, 0, 2] += span * .61 * np.sin(a)
         desired[:, 1, 0] = x + span * .72 * (1. - np.cos(b))
         desired[:, 1, 2] += span * .59 * np.sin(b)
         active[:, 0] = t < 1.15
-        active[:, 1] = (t >= 1.18) & (t < 2.33)
+        active[:, 1] = (t >= 1.18 + delay) & (t < 2.33 + delay)
     jaw = np.where(active, 77., 150.)
     return time, desired, active, jaw, clock
 
@@ -124,7 +132,7 @@ def episode(shape, frame, active, actual, stage, family):
 
 
 def generate(args):
-    root, stage, split, index = args
+    root, stage, split, index, skip_infeasible = args
     family = f"{STAGES[stage]}-{split}-{index:02d}"
     scene = root / "motions" / family
     scene.mkdir(parents=True, exist_ok=True)
@@ -161,6 +169,9 @@ def generate(args):
         active_grip[:, grips] = active
         masks, _, constraints = refine_robot_controls(targets, masks, active_grip, body)
         if constraints["grasp_conflict_frames"]:
+            if skip_infeasible:
+                print(f"{family}: excluded infeasible grasp on {shape}", flush=True)
+                continue
             raise ValueError(f"{family}: {shape} has a prescribed grasp inside the robot")
         name = f"{family}-{slot:02d}"
         file = root / "episodes" / f"{name}.npz"
@@ -179,11 +190,21 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, default=OUTPUT)
     parser.add_argument("--workers", type=int, default=4)
+    parser.add_argument("--first-train-family", type=int, default=0)
+    parser.add_argument("--train-families", type=int, default=4)
+    parser.add_argument("--train-only", action="store_true")
+    parser.add_argument("--skip-infeasible", action="store_true")
     args = parser.parse_args()
+    if args.first_train_family < 0 or min(args.workers, args.train_families) < 1:
+        parser.error("Training family indices and counts must be valid")
     args.output.mkdir(parents=True, exist_ok=True)
     (args.output / "episodes").mkdir(exist_ok=True)
-    jobs = [(args.output, stage, split, index) for stage in range(3)
-            for split, count in (("train", 4), ("validation", 2)) for index in range(count)]
+    train_indices = range(args.first_train_family, args.first_train_family + args.train_families)
+    splits = [("train", train_indices)]
+    if not args.train_only:
+        splits.append(("validation", range(2)))
+    jobs = [(args.output, stage, split, index, args.skip_infeasible) for stage in range(3)
+            for split, indices in splits for index in indices]
     with ProcessPoolExecutor(max_workers=args.workers) as pool:
         episodes = [row for family in pool.map(generate, jobs) for row in family]
     write_json(args.output / "dataset.json", {"physics_hz": 300, "teacher_trajectories": False, "episodes": episodes})
