@@ -62,7 +62,8 @@ function officialProgress(data) {
   node.append(top, progress, make("small", `${lossLabel} ${loss} · ${checkpoint}${backup}${batch}${scale}`));
   if (data.recent) {
     const recent = data.recent;
-    node.append(make("small", `최근 ${recent.count}개 중앙값 ${compactNumber.format(recent.median)} · p95 ${compactNumber.format(recent.p95)} · 학습 창 제외 ${recent.rejected}개`));
+    const sampleLabel = data.logged_average ? "기록 배치 샘플" : "학습 창";
+    node.append(make("small", `최근 ${recent.count}개 중앙값 ${compactNumber.format(recent.median)} · p95 ${compactNumber.format(recent.p95)} · ${sampleLabel} 제외 ${recent.rejected}개`));
   }
   return node;
 }

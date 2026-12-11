@@ -163,6 +163,12 @@ def official_state(run, runtime_log, version=OFFICIAL_VERSION):
     robot_data = read_json(run / "robot-data.json") or {} if mixed else {}
     if mixed and type(saved.get("robot_slots")) is int:
         activity.insert(0, f"저장 시점의 Panda 에피소드 {saved['robot_slots']}/{saved['pool_size']}")
+    recent_rows = points[-40:] if mixed else []
+    recent_losses = sorted(row["loss"] for row in recent_rows if row["loss"] is not None)
+    recent = ({"median": median(recent_losses), "p95": recent_losses[(95 * len(recent_losses) + 99) // 100 - 1],
+               "count": len(recent_losses),
+               "rejected": sum(OFFICIAL_BATCH_SIZE - row["accepted"] for row in recent_rows
+                               if type(row.get("accepted")) is int)} if recent_losses else None)
     validation = (read_json(NATIVE_ROBOT_EVALUATION / "rmse-validation" / "summary.json") or {}) if mixed else {}
     return {"version": version, "phase": phase, "time": now.isoformat(), "rmse": validation.get("cases"),
             "errors": [error] if error else [], "report": f"/report?run={version}", "log": activity,
@@ -170,7 +176,7 @@ def official_state(run, runtime_log, version=OFFICIAL_VERSION):
                          "backup": saved.get("backup_step"),
                          "updated": updated.isoformat() if updated else None, "fresh": fresh and not (error or retrying),
                          "batch_size": OFFICIAL_BATCH_SIZE, "points": points, "logged_average": mixed,
-                         "robot_episodes": robot_data.get("training_episodes")}}
+                         "robot_episodes": robot_data.get("training_episodes"), "recent": recent}}
 
 
 def robot_training_state(run, version=ROBOT_VERSION):
