@@ -40,6 +40,7 @@ JOINT_VERSION = "v0.16"
 ROBOT_SCRATCH_VERSION = "v0.16B-pilot"
 NATIVE_ROBOT_VERSION = "v0.16B"
 NATIVE_ROBOT_EVALUATION = ROOT / "outputs" / "line-v016b-native-evaluation"
+RETIRED_VERSIONS = {JOINT_VERSION, ROBOT_SCRATCH_VERSION, NATIVE_ROBOT_VERSION}
 LOCAL_TRAINING = {ROBOT_SCRATCH_VERSION: ROOT / "outputs" / "line-v016b", JOINT_VERSION: ROOT / "outputs" / "line-v016",
                   EXTENDED_VERSION: ROOT / "outputs" / "line-v015b", SCRATCH_VERSION: SCRATCH_RUN}
 PHYSICAL_VALIDATION_VERSIONS = (EXTENDED_VERSION, JOINT_VERSION, ROBOT_SCRATCH_VERSION)
@@ -544,6 +545,8 @@ class Handler(BaseHTTPRequestHandler):
         path = request.path
         query = parse_qs(request.query)
         run = query.get("run", [None])[0]
+        if ROBOT_RUN.is_dir() and (run is None or run in RETIRED_VERSIONS):
+            run = ROBOT_VERSION
         use_native_robot = bool(self.server.robot_full_run and (run == NATIVE_ROBOT_VERSION or
                                 run is None and (self.server.robot_full_run / "robot-data.json").is_file()))
         local_version = run if run in LOCAL_TRAINING else next(
@@ -562,8 +565,8 @@ class Handler(BaseHTTPRequestHandler):
             if ROBOT_RUN.is_dir():
                 available.append(ROBOT_VERSION)
             available.extend(version for version, folder in reversed(list(LOCAL_TRAINING.items()))
-                             if (folder / "status.json").is_file())
-            if self.server.robot_full_run is not None:
+                             if version not in RETIRED_VERSIONS and (folder / "status.json").is_file())
+            if self.server.robot_full_run is not None and NATIVE_ROBOT_VERSION not in RETIRED_VERSIONS:
                 available.append(NATIVE_ROBOT_VERSION)
             if not (use_native_robot or use_official or use_robot or use_scratch) and state["report"]:
                 state["report"] = f"/report?run={self.server.run.name}"

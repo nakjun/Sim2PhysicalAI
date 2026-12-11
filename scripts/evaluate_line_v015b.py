@@ -155,15 +155,16 @@ def prepare_native_run(args):
 
     source = args.native_run
     metadata = json.loads((source / "checkpoint-status.json").read_text(encoding="utf-8"))
-    if metadata["step"] < 500000:
-        raise ValueError("Native LiNE training must reach 500,000 steps before candidate selection")
+    steps = sorted(set(args.native_steps or (200000, 350000, 500000)))
+    if not steps or steps[0] <= 0 or metadata["step"] < steps[-1]:
+        raise ValueError("All requested native checkpoints must be saved before candidate selection")
     robot_manifest = (source / "robot-data.json").read_bytes()
     controls = (args.data / "dataset.json").read_bytes()
     rows = json.loads(controls)["episodes"]
     selection, _ = validation_split(rows)
-    steps = (200000, 350000, 500000)
     args.run.mkdir(parents=True, exist_ok=True)
-    config = {"version": "v0.16B", "parameters": 29142, "updates": [200000, 150000, 150000],
+    config = {"version": "v0.16B", "parameters": 29142, "updates": np.diff([0, *steps]).tolist(),
+              "native_training_steps": metadata["step"],
               "dataset_sha256": sha256(controls).hexdigest(),
               "robot_training_manifest_sha256": sha256(robot_manifest).hexdigest(),
               "selection_episodes": [row["name"] for row in selection], "teacher_checkpoints": 0,
@@ -226,7 +227,8 @@ def evaluate(args):
     variant = "scratch-robot" if version == "v0.16B" else "joint" if joint else "scratch"
 
     def status(phase, activity):
-        atomic_json(args.run / "status.json", {"phase": phase, "variant": variant, "total": steps[-1],
+        trained_steps = config.get("native_training_steps", steps[-1])
+        atomic_json(args.run / "status.json", {"phase": phase, "variant": variant, "total": trained_steps,
                     "checkpoint": steps[-1], "parameters": parameters, "activity": [activity]})
 
     for row in selection:
@@ -310,7 +312,7 @@ def evaluate(args):
         methods["line"].update(measure_timings(sim, line, LEARNED_REFINEMENTS))
         methods["nedo10"].update(measure_timings(nedo_baseline(inputs), None, NEURAL_BASELINE_ITERATIONS))
         atomic_json(path, report)
-    status("complete", f"추가 학습 {steps[-1]}회 · 검증 후보 {chosen}회")
+    status("complete", f"학습 {config.get('native_training_steps', steps[-1])}회 · 검증 후보 {chosen}회")
 
 
 def main():
@@ -319,6 +321,7 @@ def main():
     parser.add_argument("--data", type=Path, default=DATA)
     parser.add_argument("--quality-only", action="store_true", help="Skip GPU timing while training is running")
     parser.add_argument("--native-run", type=Path, help="Select among 200k, 350k and 500k native LiNE checkpoints")
+    parser.add_argument("--native-steps", type=int, nargs="+", help="Explicit saved native checkpoints to evaluate")
     args = parser.parse_args()
     torch.set_num_threads(1)
     torch.set_float32_matmul_precision("high")

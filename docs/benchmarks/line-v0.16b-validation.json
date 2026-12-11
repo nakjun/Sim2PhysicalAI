@@ -1,0 +1,513 @@
+{
+  "config": {
+    "version": "v0.16B",
+    "parameters": 29142,
+    "updates": [
+      85000
+    ],
+    "native_training_steps": 500000,
+    "dataset_sha256": "17017944a41538d0ee58b5fa4e5172376cc0375022b47aef05e05df20f1b79a9",
+    "robot_training_manifest_sha256": "5f52b86abac8ed19ffe5c946994ad9126db3c64489bdc434c0063e850f5f0e61",
+    "selection_episodes": [
+      "hang-release-validation-00-00",
+      "handoff-validation-00-00",
+      "sequential-fold-validation-00-00"
+    ],
+    "teacher_checkpoints": 0,
+    "teacher_position_targets": 0,
+    "calls_per_step": 5,
+    "dat": false
+  },
+  "reference": {
+    "solver": "Newton VBD",
+    "iterations": 32,
+    "check_iterations": 16,
+    "substeps": 2
+  },
+  "gpu": "NVIDIA GeForce RTX 3070 Laptop GPU",
+  "torch_version": "2.14.1+cu126",
+  "warp_version": "1.19.0",
+  "nedo10_sha256": "2be06733c735120e89ad008b1a79e216290a3026db9b83d5cb6389e06b3c498f",
+  "candidate_sha256": {
+    "85000": "710b06ace556caab4145117b2b4c1c68d149aeb628896e7f0ec5650a2459a175"
+  },
+  "selection": {
+    "85000": {
+      "cases": {
+        "hang-release-validation-00-00": {
+          "rollout_mm": 50.63815225442209,
+          "final_mm": 101.49067622382259,
+          "self_poses": 0,
+          "self_paths": 0,
+          "robot_paths": 0,
+          "grasp_peak_mm": 0.0
+        },
+        "handoff-validation-00-00": {
+          "rollout_mm": 11.128572186892505,
+          "final_mm": 43.186816815098474,
+          "self_poses": 0,
+          "self_paths": 0,
+          "robot_paths": 404,
+          "grasp_peak_mm": 0.0
+        },
+        "sequential-fold-validation-00-00": {
+          "rollout_mm": 71.35307468315708,
+          "final_mm": 86.89356609425647,
+          "self_poses": 426,
+          "self_paths": 426,
+          "robot_paths": 140,
+          "grasp_peak_mm": 0.0
+        }
+      },
+      "score": [
+        0,
+        2,
+        0.12037454939745518,
+        0.005836876167027383
+      ]
+    }
+  },
+  "cases": {
+    "hang-release-validation-00-00": {
+      "split": "selection",
+      "vertices": 100,
+      "steps": 454,
+      "vbd_resolution_difference": {
+        "rollout_mm": 0.07665767697264622,
+        "final_mm": 0.15299400268408545
+      },
+      "vbd_audit": {
+        "self_poses": 0,
+        "self_paths": 0,
+        "robot_paths": 0,
+        "grasp_peak_mm": 0.0
+      },
+      "methods": {
+        "before": {
+          "rollout_mm": 25.92420428191096,
+          "final_mm": 48.67173891632287,
+          "self_poses": 0,
+          "self_paths": 0,
+          "robot_paths": 0,
+          "grasp_peak_mm": 0.0
+        },
+        "line": {
+          "rollout_mm": 50.83914664061902,
+          "final_mm": 101.7295825634546,
+          "self_poses": 0,
+          "self_paths": 0,
+          "robot_paths": 0,
+          "grasp_peak_mm": 0.0,
+          "self_accepted_paths": 0,
+          "accepted_paths_checked": 2724,
+          "traced_final_mm": 101.59186720891468,
+          "p95_ms": 10.982058751505972,
+          "p95_ms_replays": [
+            10.982058751505972,
+            11.04394570211297,
+            9.953918051178334
+          ],
+          "total_ms_replays": [
+            3502.703138979996,
+            3545.864599989727,
+            3443.747424000321
+          ]
+        },
+        "nedo10": {
+          "rollout_mm": 44.52304712439295,
+          "final_mm": 96.37718987670758,
+          "self_poses": 0,
+          "self_paths": 0,
+          "robot_paths": 0,
+          "grasp_peak_mm": 0.0,
+          "p95_ms": 24.568892800562026,
+          "p95_ms_replays": [
+            25.908602100571443,
+            20.74342544783575,
+            24.568892800562026
+          ],
+          "total_ms_replays": [
+            7591.28830998452,
+            7211.705454064941,
+            7530.7473649590975
+          ]
+        }
+      },
+      "meets_nedo_rmse": false,
+      "meets_joint_baseline": false
+    },
+    "handoff-validation-00-00": {
+      "split": "selection",
+      "vertices": 100,
+      "steps": 675,
+      "vbd_resolution_difference": {
+        "rollout_mm": 0.010178927798346688,
+        "final_mm": 0.037654672432337034
+      },
+      "vbd_audit": {
+        "self_poses": 0,
+        "self_paths": 0,
+        "robot_paths": 0,
+        "grasp_peak_mm": 0.0
+      },
+      "methods": {
+        "before": {
+          "rollout_mm": 8.73624664700788,
+          "final_mm": 32.014408052700894,
+          "self_poses": 0,
+          "self_paths": 0,
+          "robot_paths": 436,
+          "grasp_peak_mm": 0.0
+        },
+        "line": {
+          "rollout_mm": 12.922746676011506,
+          "final_mm": 47.684654817996886,
+          "self_poses": 0,
+          "self_paths": 0,
+          "robot_paths": 362,
+          "grasp_peak_mm": 0.0,
+          "self_accepted_paths": 0,
+          "accepted_paths_checked": 4050,
+          "traced_final_mm": 23.97440767787146,
+          "p95_ms": 13.74026470148236,
+          "p95_ms_replays": [
+            13.176005598870685,
+            13.74026470148236,
+            13.7982356995053
+          ],
+          "total_ms_replays": [
+            6392.1647089664475,
+            6357.609267990483,
+            6588.329546964815
+          ]
+        },
+        "nedo10": {
+          "rollout_mm": 11.940290192461573,
+          "final_mm": 44.43262957415874,
+          "self_poses": 0,
+          "self_paths": 0,
+          "robot_paths": 508,
+          "grasp_peak_mm": 0.0,
+          "p95_ms": 23.07183960183465,
+          "p95_ms_replays": [
+            23.07183960183465,
+            27.31004190027306,
+            22.779004999392775
+          ],
+          "total_ms_replays": [
+            11671.958074981376,
+            12072.629555077583,
+            11877.344092012208
+          ]
+        }
+      },
+      "meets_nedo_rmse": false,
+      "meets_joint_baseline": false
+    },
+    "sequential-fold-validation-00-00": {
+      "split": "selection",
+      "vertices": 100,
+      "steps": 775,
+      "vbd_resolution_difference": {
+        "rollout_mm": 7.475229362476297,
+        "final_mm": 19.318035711035343
+      },
+      "vbd_audit": {
+        "self_poses": 13,
+        "self_paths": 14,
+        "robot_paths": 221,
+        "grasp_peak_mm": 0.0
+      },
+      "methods": {
+        "before": {
+          "rollout_mm": 77.99382834862033,
+          "final_mm": 99.13387768417338,
+          "self_poses": 427,
+          "self_paths": 428,
+          "robot_paths": 204,
+          "grasp_peak_mm": 0.0
+        },
+        "line": {
+          "rollout_mm": 121.26829005138224,
+          "final_mm": 122.24415515341433,
+          "self_poses": 426,
+          "self_paths": 426,
+          "robot_paths": 228,
+          "grasp_peak_mm": 0.0,
+          "self_accepted_paths": 54,
+          "accepted_paths_checked": 4650,
+          "traced_final_mm": 123.21066558200462,
+          "p95_ms": 15.09877850039629,
+          "p95_ms_replays": [
+            16.35546090037678,
+            15.09877850039629,
+            11.89974949957104
+          ],
+          "total_ms_replays": [
+            7657.642427933752,
+            7990.370785024425,
+            6953.63082793483
+          ]
+        },
+        "nedo10": {
+          "rollout_mm": 54.89029504269347,
+          "final_mm": 81.39492781214078,
+          "self_poses": 0,
+          "self_paths": 0,
+          "robot_paths": 246,
+          "grasp_peak_mm": 117.79347229003906,
+          "p95_ms": 24.004999101452984,
+          "p95_ms_replays": [
+            25.620315500418652,
+            23.064675599016482,
+            24.004999101452984
+          ],
+          "total_ms_replays": [
+            13681.931713072117,
+            13323.029134036915,
+            13607.106534989725
+          ]
+        }
+      },
+      "meets_nedo_rmse": false,
+      "meets_joint_baseline": false
+    },
+    "hang-release-validation-01-03": {
+      "split": "confirmation",
+      "vertices": 591,
+      "steps": 455,
+      "vbd_resolution_difference": {
+        "rollout_mm": 11.661533038575973,
+        "final_mm": 17.472467948487193
+      },
+      "vbd_audit": {
+        "self_poses": 0,
+        "self_paths": 0,
+        "robot_paths": 0,
+        "grasp_peak_mm": 0.0
+      },
+      "methods": {
+        "before": {
+          "rollout_mm": 87.25704218660276,
+          "final_mm": 211.39848549726767,
+          "self_poses": 0,
+          "self_paths": 0,
+          "robot_paths": 0,
+          "grasp_peak_mm": 0.0
+        },
+        "line": {
+          "rollout_mm": 77.89230409099211,
+          "final_mm": 199.30468278106076,
+          "self_poses": 0,
+          "self_paths": 0,
+          "robot_paths": 36,
+          "grasp_peak_mm": 0.0,
+          "self_accepted_paths": 0,
+          "accepted_paths_checked": 2730,
+          "traced_final_mm": 183.9049243656673,
+          "p95_ms": 11.914441898989022,
+          "p95_ms_replays": [
+            11.914441898989022,
+            11.945272501907297,
+            11.028907199579407
+          ],
+          "total_ms_replays": [
+            3672.192265992635,
+            3791.376092020073,
+            3639.309721031168
+          ]
+        },
+        "nedo10": {
+          "rollout_mm": 36.191468738033485,
+          "final_mm": 113.83012656200899,
+          "self_poses": 0,
+          "self_paths": 0,
+          "robot_paths": 0,
+          "grasp_peak_mm": 0.0,
+          "p95_ms": 21.85379610127711,
+          "p95_ms_replays": [
+            21.781268000995592,
+            21.85379610127711,
+            22.419801699288655
+          ],
+          "total_ms_replays": [
+            7378.357505043823,
+            7498.9920029947825,
+            7606.835878978018
+          ]
+        }
+      },
+      "meets_nedo_rmse": false,
+      "meets_joint_baseline": false
+    },
+    "handoff-validation-01-03": {
+      "split": "confirmation",
+      "vertices": 654,
+      "steps": 667,
+      "vbd_resolution_difference": {
+        "rollout_mm": 6.6227469663515635,
+        "final_mm": 18.77834382583116
+      },
+      "vbd_audit": {
+        "self_poses": 0,
+        "self_paths": 0,
+        "robot_paths": 0,
+        "grasp_peak_mm": 0.0
+      },
+      "methods": {
+        "before": {
+          "rollout_mm": 72.04911727850731,
+          "final_mm": 237.20003137392342,
+          "self_poses": 0,
+          "self_paths": 0,
+          "robot_paths": 0,
+          "grasp_peak_mm": 0.0
+        },
+        "line": {
+          "rollout_mm": 80.08917582609594,
+          "final_mm": 245.05229845780883,
+          "self_poses": 0,
+          "self_paths": 0,
+          "robot_paths": 0,
+          "grasp_peak_mm": 0.0,
+          "self_accepted_paths": 0,
+          "accepted_paths_checked": 4002,
+          "traced_final_mm": 247.03803600668832,
+          "p95_ms": 14.394928997717216,
+          "p95_ms_replays": [
+            14.394928997717216,
+            16.272051100895624,
+            13.898101302038407
+          ],
+          "total_ms_replays": [
+            6490.859701978479,
+            7053.637413930119,
+            6632.352252021519
+          ]
+        },
+        "nedo10": {
+          "rollout_mm": 46.09524368799179,
+          "final_mm": 137.8998360676097,
+          "self_poses": 0,
+          "self_paths": 0,
+          "robot_paths": 0,
+          "grasp_peak_mm": 0.0,
+          "p95_ms": 26.54376679820414,
+          "p95_ms_replays": [
+            27.841742000600778,
+            26.54376679820414,
+            26.112688901775964
+          ],
+          "total_ms_replays": [
+            12637.136395980633,
+            12203.01934294912,
+            11895.507049954176
+          ]
+        }
+      },
+      "meets_nedo_rmse": false,
+      "meets_joint_baseline": false
+    },
+    "sequential-fold-validation-01-03": {
+      "split": "confirmation",
+      "vertices": 256,
+      "steps": 702,
+      "vbd_resolution_difference": {
+        "rollout_mm": 94.15283793759922,
+        "final_mm": 88.12743810608477
+      },
+      "vbd_audit": {
+        "self_poses": 390,
+        "self_paths": 390,
+        "robot_paths": 156,
+        "grasp_peak_mm": 0.0
+      },
+      "methods": {
+        "before": {
+          "rollout_mm": 64.07971115546235,
+          "final_mm": 123.64849374939108,
+          "self_poses": 388,
+          "self_paths": 388,
+          "robot_paths": 90,
+          "grasp_peak_mm": 0.0
+        },
+        "line": {
+          "rollout_mm": 79.36603657743392,
+          "final_mm": 140.40178354670124,
+          "self_poses": 390,
+          "self_paths": 390,
+          "robot_paths": 46,
+          "grasp_peak_mm": 0.0,
+          "self_accepted_paths": 84,
+          "accepted_paths_checked": 4212,
+          "traced_final_mm": 168.6470311183921,
+          "p95_ms": 13.36096655086294,
+          "p95_ms_replays": [
+            15.137489749940833,
+            13.36096655086294,
+            13.25600810087053
+          ],
+          "total_ms_replays": [
+            6849.297451957682,
+            6681.395909028652,
+            6818.53767703069
+          ]
+        },
+        "nedo10": {
+          "rollout_mm": 93.9026238976591,
+          "final_mm": 73.34299448031969,
+          "self_poses": 0,
+          "self_paths": 0,
+          "robot_paths": 162,
+          "grasp_peak_mm": 153.55667114257812,
+          "p95_ms": 24.017020051724085,
+          "p95_ms_replays": [
+            24.90286184765863,
+            24.017020051724085,
+            21.42987974748393
+          ],
+          "total_ms_replays": [
+            12590.869038969686,
+            12251.509450001322,
+            11831.341980047
+          ]
+        }
+      },
+      "meets_nedo_rmse": false,
+      "meets_joint_baseline": false
+    }
+  },
+  "selection_baseline": {
+    "hang-release-validation-00-00": {
+      "rollout_mm": 34.764564238514986,
+      "final_mm": 58.624000130459265,
+      "self_poses": 0,
+      "self_paths": 0,
+      "robot_paths": 0,
+      "grasp_peak_mm": 0.0
+    },
+    "handoff-validation-00-00": {
+      "rollout_mm": 13.865256958524522,
+      "final_mm": 49.79097646395676,
+      "self_poses": 0,
+      "self_paths": 0,
+      "robot_paths": 407,
+      "grasp_peak_mm": 0.0
+    },
+    "sequential-fold-validation-00-00": {
+      "rollout_mm": 75.39984097929812,
+      "final_mm": 98.275776295069,
+      "self_poses": 427,
+      "self_paths": 428,
+      "robot_paths": 245,
+      "grasp_peak_mm": 0.0
+    }
+  },
+  "selected_step": 85000,
+  "checkpoint_sha256": "710b06ace556caab4145117b2b4c1c68d149aeb628896e7f0ec5650a2459a175",
+  "passes": {
+    "selection": 0,
+    "confirmation": 0
+  },
+  "quality_complete": true
+}

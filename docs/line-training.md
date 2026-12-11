@@ -2,6 +2,8 @@
 
 **LiNE: A Lightweight Neural Optimizer for Cloth Simulation in Robotic Manipulation**
 
+- 현재 가중치에서 RMSE와 로봇 접촉을 개선하는 후속 실험은 [v0.14C 개선 계획](line-v0.14c-refinement-plan.md)에 정리했다.
+
 - v0.14B의 350,000스텝 무증류 가중치에서 시작해 로봇 조작 안정화 학습을 진행했다. 최종 선택 가중치는 한 점 매달기 단계의 **AdamW 12업데이트** 체크포인트다. [v0.14B 원본 학습](line-v0.14b.md) · [v0.14C 후보 비교](line-v0.14c-stability.md) · [v0.13 학습 기록](line-v0.13-training.md)
 
 ## 환경과 라이브러리
