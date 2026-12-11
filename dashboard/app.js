@@ -169,6 +169,11 @@ function showRun(data) {
       "총 유효 학습 창": curriculum.status.windows, "총 미분 물리 스텝": curriculum.status.physics_steps,
       "실제 사용한 에피소드": curriculum.status.seen_episodes,
       "접촉 검사": curriculum.preflight?.passed ? "통과" : "진행 중"};
+    if (curriculum.supervisor) {
+      const phases = {watching: "완주 감시 중", recovering: "체크포인트 자동 복구 중", complete: "4,000업데이트·최종 검증 완료", needs_attention: "복구 오류 확인 필요", stopped: "자동 복구 중지"};
+      metrics["완주 관리"] = phases[curriculum.supervisor.phase] || curriculum.supervisor.phase;
+      metrics["자동 재개 횟수"] = curriculum.supervisor.restart_count || 0;
+    }
     if (curriculum.coverage?.counts?.public_garments) {
       const seen = curriculum.status.data_coverage || {};
       delete metrics["로봇 접촉 활성 창 비율"];
