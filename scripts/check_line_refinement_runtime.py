@@ -68,6 +68,15 @@ def main():
         assert all(p.grad is None or p.grad.isfinite().all() for p in model.parameters())
         model.zero_grad(set_to_none=True)
         report["parity"][mode] = {"network_calls": len(counts), "steps": 8, "max_mm": error, "backward_finite": True}
+    invalid = torch.full((9, *rest.shape), torch.nan, device="cuda")
+    masked_loss, _, masked_final = differentiable_window(
+        episode, model, 0, 8, True, robot_proposal_weight=.05, targets=invalid,
+        target_valid=np.zeros(9, dtype=bool), position_weight=.02)
+    torch.testing.assert_close(masked_loss.detach(), loss.detach(), rtol=1e-5, atol=1e-6)
+    torch.testing.assert_close(masked_final.detach(), final.detach(), rtol=0, atol=0)
+    masked_loss.backward()
+    assert all(p.grad is None or p.grad.isfinite().all() for p in model.parameters())
+    report["invalid_targets_excluded"] = True
     atomic_json(OUTPUT / "runtime-check.json", report)
     print(json.dumps(report), flush=True)
 

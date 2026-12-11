@@ -192,7 +192,8 @@ function showRun(data) {
       for (const [step, result] of Object.entries(checkpoints)) {
         const cases = Object.values(result.cases);
         const tr = make("tr");
-        const values = [name, step, fmt(cases.reduce((s, r) => s + r.rollout_mm, 0) / cases.length, 2),
+        const valid = cases.filter(row => row.audited_rmse_mm != null);
+        const values = [name, step, fmt(valid.reduce((s, r) => s + r.audited_rmse_mm, 0) / valid.length, 2),
           cases.reduce((s, r) => s + r.self_paths, 0), cases.reduce((s, r) => s + r.robot_paths, 0),
           result.regressions.length ? `${result.regressions.length}항목 악화 · 미채택` : "회귀 없음 · 최종 확인 필요"];
         tr.append(...values.map(value => make("td", String(value))));
@@ -202,14 +203,17 @@ function showRun(data) {
     byId("refinement-trials").replaceChildren(...rows);
   }
   if (data.rmse) {
+    byId("rmse-title").textContent = data.refinement ? "검증된 물리 기준 구간의 자유 정점 RMSE" : "검증 자유 정점 RMSE";
     byId("rmse-before").textContent = data.version.startsWith("v0.16") || data.version === "v0.14C-refinement" ? "v0.14C" : "v0.15A";
     byId("rmse-line").textContent = data.version;
     byId("rmse-final").textContent = `최종 ${data.version} / NeDO`;
     byId("rmse-scenes").replaceChildren(...Object.entries(data.rmse).map(([name, row]) => {
       const tr = make("tr");
       const {before, line, nedo10} = row.methods;
-      const vals = [name, fmt(before?.rollout_mm, 2), fmt(line?.rollout_mm, 2), fmt(nedo10?.rollout_mm, 2),
-        `${fmt(line?.final_mm, 2)} / ${fmt(nedo10?.final_mm, 2)}`];
+      const key = data.refinement ? "audited_rmse_mm" : "rollout_mm";
+      const final = data.refinement && !line ? "후보 평가 대기" : data.refinement && !line.final_reference_valid
+        ? "최종 기준 미검증" : `${fmt(line?.final_mm, 2)} / ${fmt(nedo10?.final_mm, 2)}`;
+      const vals = [name, fmt(before?.[key], 2), fmt(line?.[key], 2), fmt(nedo10?.[key], 2), final];
       tr.append(...vals.map(value => make("td", value)));
       return tr;
     }));

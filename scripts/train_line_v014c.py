@@ -111,6 +111,9 @@ def roll_in_episode(root, row, model, vary_material=False, *, clean_contact_samp
         if frame % 8 == 0:
             gap = ((state.candidate[:, None] - state.body_contact.collision_points) *
                    state.body_contact.collision_normals).sum(-1)
+            if clean_contact_sampling:
+                active = (state.body_contact.collision_normals.square().sum(-1) > .5) & ~solver.model.pinned[:, None]
+                gap = gap.masked_fill(~active, torch.inf)
             near.append(torch.stack((gap.min(), gap.new_tensor(frame))))
         solver.finish(state)
         if frame % 8 == 0:
@@ -194,7 +197,7 @@ def cloth_contact_terms(solver, state, current, proposal):
 def differentiable_window(episode, model, start, horizon, with_contacts, perturbation=None, *, diagnostics=None,
                           path_objective=None, path_weight=0., free_flight_weight=0., free_flight_frames=None,
                           targets=None, position_weight=0., roll_in_steps=32, contact_weights=(.20, .12),
-                          robot_proposal_weight=0.):
+                          robot_proposal_weight=0., target_valid=None):
     from nedo.state import History, State
     from nedo_compact import lift_step_scale
     from math import log
@@ -303,7 +306,7 @@ def differentiable_window(episode, model, start, horizon, with_contacts, perturb
                 diagnostics.append(torch.stack((physical, robot, direct + mid, stretch, acceleration)).detach())
         if path is not None:
             term = term + path_weight * path_objective[frame](path)
-        if targets is not None:
+        if targets is not None and (target_valid is None or bool(target_valid[frame - 1:frame + 1].all())):
             target_delta = targets[frame] - targets[frame - 1]
             error = (candidate - targets[frame])[free] * 1000.
             motion_error = ((candidate - pos - target_delta)[free]) * 1000.

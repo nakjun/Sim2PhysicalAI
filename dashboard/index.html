@@ -48,10 +48,10 @@
         <div class="section-head"><h2 id="refinement-title">v0.14C 재현성 · 형상/접촉 대조</h2></div>
         <p id="refinement-replays"></p>
         <div class="scroll-table"><table>
-          <thead><tr><th>조건</th><th>업데이트</th><th>평균 RMSE (mm)</th><th>자기교차 경로</th><th>로봇 교차 경로</th><th>회귀 검사</th></tr></thead>
+          <thead><tr><th>조건</th><th>업데이트</th><th>유효 구간 RMSE (mm)</th><th>자기교차 경로</th><th>로봇 교차 경로</th><th>회귀 검사</th></tr></thead>
           <tbody id="refinement-trials"></tbody>
         </table></div>
-        <p>A: 위치·속도 손실 · B: 예측 자세 접촉 질의·제안 경로 손실. 경로 수는 장면별 위험 프레임 구간 수의 합입니다.</p>
+        <p>A: 위치·속도 손실 · B: 예측 자세 접촉 질의·제안 경로 손실. RMSE는 검증된 VBD 구간, 교차는 전체 궤적입니다. 경로 수는 장면별 위험 프레임 구간 수의 합입니다.</p>
       </section>
       <section id="rmse-results" class="panel" aria-labelledby="rmse-title" hidden>
         <div class="section-head"><h2 id="rmse-title">검증 자유 정점 RMSE</h2><div class="counts">Newton VBD 기준 · mm</div></div>

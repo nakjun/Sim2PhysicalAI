@@ -326,6 +326,9 @@ def robot_training_state(run, version=ROBOT_VERSION):
         phase = f"전체 테스트 · 속도 {timed}/{count} · IPC {audited}/{count} · GIF {rendered}/{count}"
     rmse = ((read_json(run / "rmse-validation" / "summary.json") or {}).get("cases")
             if version in PHYSICAL_VALIDATION_VERSIONS else None)
+    if version == REFINEMENT_VERSION and not rmse:
+        before = (read_json(run / "validation/baseline/summary.json") or {}).get("cases", {})
+        rmse = {name: {"methods": {"before": row, "line": None}} for name, row in before.items()} or None
     activity = [line.partition(" · 누적 손실 ")[0] for line in status.get("activity", [])]
     refinement = None
     if version == REFINEMENT_VERSION:

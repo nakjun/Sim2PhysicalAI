@@ -62,10 +62,13 @@ def load_pool(args, rows, model, folder, block):
         maximum, first_bad = stable_prefix(episode, args.horizon)
         with np.load(args.output / "references" / f"{row['name']}.npz") as ref:
             valid = ref["valid"]
-        starts = np.array([start for start in range(maximum + 1) if valid[start:start + args.horizon + 1].all()], dtype=int)
-        coverage.append({"episode": row["name"], "eligible_windows": len(starts), "first_unsafe": first_bad,
+        starts = np.arange(maximum + 1, dtype=int)
+        shape_starts = np.array([start for start in starts if valid[start:start + args.horizon + 1].all()], dtype=int)
+        coverage.append({"episode": row["name"], "eligible_windows": len(starts), "shape_windows": len(shape_starts), "first_unsafe": first_bad,
                          "earliest": int(starts.min()) if len(starts) else None,
-                         "latest": int(starts.max()) if len(starts) else None})
+                         "latest": int(starts.max()) if len(starts) else None,
+                         "shape_earliest": int(shape_starts.min()) if len(shape_starts) else None,
+                         "shape_latest": int(shape_starts.max()) if len(shape_starts) else None})
         if not len(starts):
             continue
         pool.append((row, episode, starts))
@@ -115,6 +118,9 @@ def evaluate(args, key, checkpoint, rows, repeats=5):
         squared = np.square(poses.astype(np.float64) - reference).sum(-1)
         metric["audited_rmse_mm"] = float(1000. * np.sqrt(squared[free].mean())) if free.any() else None
         metric["audited_frames"] = int(valid.sum())
+        metric["reference_frames"] = len(valid)
+        metric["final_reference_valid"] = bool(valid[-1])
+        metric["full_reference_valid"] = bool(valid.all())
         metric.update({field: max(a[field] for a in audits) for field in audits[0]})
         metric["repeatability"] = differences
         metric["jitter_acceleration_rms_m_s2"] = float(np.sqrt(np.square(np.diff(poses.astype(np.float64), n=2, axis=0)).sum(-1).mean()) / np.diff(inputs["time_s"]).mean() ** 2)
@@ -138,7 +144,16 @@ def gate(cases, baseline):
     reasons = []
     for name, row in cases.items():
         old = baseline[name]
-        for key in ("self_paths", "robot_paths", "self_poses", "rollout_mm", "final_mm"):
+        fields = ["self_paths", "robot_paths", "self_poses"]
+        if row["audited_rmse_mm"] is not None and old["audited_rmse_mm"] is not None:
+            fields.append("audited_rmse_mm")
+        else:
+            reasons.append(f"{name}: no audited reference frames")
+        if row["final_reference_valid"]:
+            fields.append("final_mm")
+        if row["full_reference_valid"]:
+            fields.append("rollout_mm")
+        for key in fields:
             if row[key] > old[key] + 1e-6:
                 reasons.append(f"{name}: {key} {old[key]:.6g} -> {row[key]:.6g}")
         if row["grasp_peak_mm"] > .1 or max(d["max_mm"] for d in row["repeatability"]) > 1.:
@@ -179,7 +194,7 @@ def train(args, variant, rate, rows, validation, baseline):
             atomic_json(validation_path, validations)
         if validations[str(completed)]["regressions"]:
             return validations
-    pool, targets, block_previous = [], {}, -1
+    pool, targets, target_masks, shape_starts, block_previous = [], {}, {}, {}, -1
     for step in range(completed + 1, args.updates + 1):
         started = perf_counter()
         block = (step - 1) // 12
@@ -187,6 +202,9 @@ def train(args, variant, rate, rows, validation, baseline):
             report_status(args.output, "training", key, args.updates, step - 1, 29142, "LiNE 자체 롤인과 검증된 물리 목표 결합")
             pool = load_pool(args, rows, model, folder, block)
             targets = {row["name"]: torch.as_tensor(np.load(args.output / "references" / f"{row['name']}.npz")["positions"], device="cuda") for row, _, _ in pool}
+            target_masks = {row["name"]: np.load(args.output / "references" / f"{row['name']}.npz")["valid"] for row, _, _ in pool}
+            shape_starts = {row["name"]: np.array([start for start in starts if target_masks[row["name"]][start:start + args.horizon + 1].all()], dtype=int)
+                            for row, _, starts in pool}
             block_previous = block
         optimizer.zero_grad(set_to_none=True)
         accepted, rejected = [], []
@@ -195,6 +213,8 @@ def train(args, variant, rate, rows, validation, baseline):
             kind = rng.choice(("normal", "contact", "grasp"), p=(.5, .25, .25))
             events = episode.contacts if kind == "contact" else episode.events if kind == "grasp" else np.array([])
             preferred = np.intersect1d(starts, events - args.horizon // 2)
+            if kind == "normal":
+                preferred = shape_starts[row["name"]]
             start = int(rng.choice(preferred if len(preferred) else starts))
             diagnostics = []
             calls = []
@@ -202,6 +222,7 @@ def train(args, variant, rate, rows, validation, baseline):
             try:
                 loss, physical, _ = differentiable_window(episode, model, start, args.horizon, True,
                     diagnostics=diagnostics, targets=targets[row["name"]] if variant in ("A", "AB") else None,
+                    target_valid=target_masks[row["name"]],
                     **VARIANTS[variant])
             finally:
                 hook.remove()
@@ -210,7 +231,10 @@ def train(args, variant, rate, rows, validation, baseline):
             terms = torch.stack(diagnostics)
             value, peak = float(loss.detach()), float(terms[:, 0].max())
             window = {"episode": row["name"], "start": start, "kind": kind,
-                      "loss": value if isfinite(value) else None, "peak": peak if isfinite(peak) else None}
+                      "loss": value if isfinite(value) else None, "peak": peak if isfinite(peak) else None,
+                      "shape_target_frames": (int((target_masks[row["name"]][start:start + args.horizon] &
+                                                    target_masks[row["name"]][start + 1:start + args.horizon + 1]).sum())
+                                               if variant in ("A", "AB") else 0)}
             if not isfinite(value) or not isfinite(peak) or value > RAW_LOSS_LIMIT or peak > PHYSICAL_LIMIT:
                 rejected.append(window)
                 continue
@@ -286,6 +310,7 @@ def main():
               "calls_per_step": 5, "teacher_checkpoints": 0, "teacher_position_targets": 0,
               "gpu": torch.cuda.get_device_name(), "torch": str(torch.__version__), "warp": warp.__version__,
               "deterministic_energy": True, "matmul_precision": "highest", "cublas_workspace": ":4096:8"}
+    config["shape_supervision_policy"] = "Only consecutive audited reference frames; physical/contact losses retain recoverable late rollout windows"
     path = args.output / "config.json"
     if path.is_file() and json.loads(path.read_text()) != json.loads(json.dumps(config)):
         raise ValueError("Refinement configuration changed; use a separate run directory")
