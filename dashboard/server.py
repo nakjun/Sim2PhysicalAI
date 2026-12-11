@@ -17,6 +17,7 @@ import subprocess
 from threading import Lock
 from urllib.parse import parse_qs, urlsplit
 from uuid import UUID
+from curriculum import curriculum_state
 
 
 BASE = Path(__file__).resolve().parent
@@ -41,6 +42,7 @@ ROBOT_SCRATCH_VERSION = "v0.16B-pilot"
 NATIVE_ROBOT_VERSION = "v0.16B"
 REFINEMENT_VERSION = "v0.14C-refinement"
 REFINEMENT_RUN = ROOT / "outputs" / "line-v014c-refinement"
+CURRICULUM_RUN = ROOT / "outputs" / "line-v017"
 NATIVE_ROBOT_EVALUATION = ROOT / "outputs" / "line-v016b-native-evaluation"
 RETIRED_VERSIONS = {JOINT_VERSION, ROBOT_SCRATCH_VERSION, NATIVE_ROBOT_VERSION}
 LOCAL_TRAINING = {REFINEMENT_VERSION: REFINEMENT_RUN,
@@ -573,6 +575,8 @@ class Handler(BaseHTTPRequestHandler):
         path = request.path
         query = parse_qs(request.query)
         run = query.get("run", [None])[0]
+        if run is None and (CURRICULUM_RUN / "status.json").is_file():
+            run = "v0.17"
         if ROBOT_RUN.is_dir() and (run is None or run in RETIRED_VERSIONS):
             run = ROBOT_VERSION
         if run == ROBOT_VERSION and (REFINEMENT_RUN / "status.json").is_file():
@@ -586,19 +590,22 @@ class Handler(BaseHTTPRequestHandler):
         use_robot = run == ROBOT_VERSION or run is None and ROBOT_RUN.is_dir() and not use_scratch
         use_official = bool(self.server.official_run and not (use_robot or use_scratch) and (run is None or run == OFFICIAL_VERSION))
         if path == "/api/state":
-            state = (official_state(self.server.robot_full_run, self.server.robot_full_log, NATIVE_ROBOT_VERSION)
+            state = (curriculum_state(CURRICULUM_RUN, read_json, tail) if run == "v0.17" else
+                     official_state(self.server.robot_full_run, self.server.robot_full_log, NATIVE_ROBOT_VERSION)
                      if use_native_robot else robot_training_state(LOCAL_TRAINING[local_version], local_version) if use_scratch else
                      robot_training_state(ROBOT_RUN) if use_robot else
                      official_state(self.server.official_run, self.server.official_log) if use_official else
                      dashboard_state(self.server.run))
             available = [self.server.run.name] + ([OFFICIAL_VERSION] if self.server.official_run else [])
+            if (CURRICULUM_RUN / "status.json").is_file():
+                available.append("v0.17")
             if ROBOT_RUN.is_dir():
                 available.append(ROBOT_VERSION)
             available.extend(version for version, folder in reversed(list(LOCAL_TRAINING.items()))
                              if version not in RETIRED_VERSIONS and (folder / "status.json").is_file())
             if self.server.robot_full_run is not None and NATIVE_ROBOT_VERSION not in RETIRED_VERSIONS:
                 available.append(NATIVE_ROBOT_VERSION)
-            if not (use_native_robot or use_official or use_robot or use_scratch) and state["report"]:
+            if run != "v0.17" and not (use_native_robot or use_official or use_robot or use_scratch) and state["report"]:
                 state["report"] = f"/report?run={self.server.run.name}"
             return self.response(200, state | {"available": available})
         if path == "/api/chat":
@@ -648,7 +655,8 @@ class Handler(BaseHTTPRequestHandler):
             robot_report = next((name for name in ("line-v0.14c-full-suite.md", "line-v0.14c-stability.md",
                                                     "line-v0.14c.md", "line-v0.14c-training-guide.md")
                                  if (ROOT / "docs" / name).is_file()), "line-v0.14c-training-guide.md")
-            filename = ("line-v0.14c-refinement.md" if local_version == REFINEMENT_VERSION else
+            filename = ("line-v0.17.md" if run == "v0.17" else
+                        "line-v0.14c-refinement.md" if local_version == REFINEMENT_VERSION else
                         "line-v0.16b.md" if use_native_robot else
                         "line-v0.16b-pilot.md" if local_version == ROBOT_SCRATCH_VERSION else
                         "line-v0.16.md" if local_version == JOINT_VERSION else

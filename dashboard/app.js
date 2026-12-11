@@ -58,7 +58,7 @@ function officialProgress(data) {
   const displayedLoss = data.variant || data.logged_average ? data.latest?.average_loss : data.latest?.loss;
   const loss = displayedLoss == null ? "—" : compactNumber.format(displayedLoss);
   const node = make("div", undefined, "stage official-stage");
-  const lossLabel = data.logged_average ? "기록 평균 손실" : data.variant ? "전체 평균 손실" : "최근 손실";
+  const lossLabel = data.stage_average ? "단계 평균 손실" : data.logged_average ? "기록 평균 손실" : data.variant ? "전체 평균 손실" : "최근 손실";
   node.append(top, progress, make("small", `${lossLabel} ${loss} · ${checkpoint}${backup}${batch}${scale}`));
   if (data.recent) {
     const recent = data.recent;
@@ -147,6 +147,31 @@ function showRun(data) {
   const official = data.official;
   const robot = data.robot;
   const stream = robot || official;
+  byId("curriculum-panel").hidden = !data.curriculum;
+  if (data.curriculum) {
+    const curriculum = data.curriculum;
+    byId("curriculum-stages").replaceChildren(...curriculum.stages.map(stage => {
+      const box = make("div", undefined, "stage");
+      const top = make("div", undefined, "stage-top");
+      top.append(make("strong", `${stage.id}. ${stage.name}`), make("span", `${n.format(stage.completed)} / ${n.format(stage.updates)}`));
+      const bar = make("progress"); bar.max = stage.updates; bar.value = stage.completed;
+      box.append(top, bar, make("small", `전개 ${stage.horizon}스텝 · 일반/자기/외부 ${stage.mix.map(x => Math.round(x * 100)).join("/")}%`));
+      return box;
+    }));
+    byId("curriculum-detail").textContent = curriculum.status.activity?.at(-1) || "데이터 준비 중";
+    const latest = robot.latest || {};
+    const metrics = {"현재 단계 평균 loss": latest.average_loss, "자기접촉 활성 창 비율": latest.self_active_fraction,
+      "로봇 접촉 활성 창 비율": latest.robot_active_fraction, "클리핑 전 gradient norm": latest.gradient_norm,
+      "총 유효 학습 창": curriculum.status.windows, "총 미분 물리 스텝": curriculum.status.physics_steps,
+      "실제 사용한 에피소드": curriculum.status.seen_episodes,
+      "접촉 검사": curriculum.preflight?.passed ? "통과" : "진행 중"};
+    byId("curriculum-metrics").replaceChildren(...Object.entries(metrics).map(([key, value]) => {
+      const row = make("tr"); row.append(make("td", key), make("td", typeof value === "number" ? fmt(value, 5) : value ?? "—")); return row;
+    }));
+    const validation = curriculum.validation;
+    byId("curriculum-validation").replaceChildren(...Object.entries(validation.cases || {}).map(([name, item]) =>
+      make("p", `${name}: 유효 RMSE ${fmt(item.audited_rmse_mm, 2)} mm · 자기 경로 ${item.self_paths} · 로봇 경로 ${item.robot_paths}`)));
+  }
   byId("version").textContent = data.version;
   byId("phase").textContent = data.phase;
   byId("live-dot").classList.toggle("on", !stream || stream.fresh);
@@ -250,6 +275,10 @@ function showRun(data) {
   if (robot) {
     byId("stages").replaceChildren(officialProgress(robot));
     plotLoss(robot.points, true);
+    if (data.curriculum) {
+      byId("chart-title").textContent = `Stage ${data.curriculum.current} 평균 학습 손실`;
+      byId("chart-context").textContent = "현재 단계 시작부터의 평균 · 최근 80개 기록";
+    }
     const audited = data.scenes.filter(scene => scene.audited);
     const labels = {pilot: "파일럿", full: "본학습", stability: "안정화", multi: "안정화", suite: "전체"};
     const basis = audited.length && audited.every(scene => scene.basis === audited[0].basis) ? labels[audited[0].basis] : "";

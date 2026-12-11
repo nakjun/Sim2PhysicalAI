@@ -29,6 +29,17 @@
         <article class="tile"><span id="data-label">학습 데이터</span><strong><span id="data-value">58</span><span class="unit">개</span></strong><small id="data-detail">41,188프레임 · 검증 7장면</small></article>
       </div>
       <div id="errors" class="alert" role="status" hidden></div>
+      <section id="curriculum-panel" class="panel" hidden>
+        <h2>v0.17 · 3단계 누적 학습</h2>
+        <div id="curriculum-stages" class="stages"></div>
+        <p id="curriculum-detail"></p>
+        <div class="scroll-table"><table>
+          <thead><tr><th>항목</th><th>최근 기록</th></tr></thead>
+          <tbody id="curriculum-metrics"></tbody>
+        </table></div>
+        <p>단계별 평균 손실을 표시합니다. 단계 간 손실 크기를 직접 비교하지 않고 고정 검증 장면의 RMSE·자기교차·로봇 교차를 함께 확인합니다.</p>
+        <div id="curriculum-validation"></div>
+      </section>
       <section class="panel progress-panel" aria-labelledby="progress-title">
         <h2 id="progress-title">학습과 검증</h2>
         <div id="stages" class="stages"></div>

@@ -1,0 +1,1665 @@
+{
+  "version": "v0.17",
+  "captured_at": "2026-12-11T08:47:09.295044+00:00",
+  "adopted": false,
+  "configuration": {
+    "version": "v0.17",
+    "stages": [
+      {
+        "id": 1,
+        "name": "일반 천 운동",
+        "updates": 500,
+        "horizon": 8,
+        "mix": [
+          1.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "id": 2,
+        "name": "자기접촉 + 일반 운동",
+        "updates": 1500,
+        "horizon": 16,
+        "mix": [
+          0.3,
+          0.7,
+          0.0
+        ]
+      },
+      {
+        "id": 3,
+        "name": "로봇·외부 접촉 + 자기접촉",
+        "updates": 2000,
+        "horizon": 32,
+        "mix": [
+          0.2,
+          0.3,
+          0.5
+        ]
+      }
+    ],
+    "parameters": 29142,
+    "calls_per_step": 5,
+    "teacher_distillation": false,
+    "source_sha256": "56da2b4f068a9059cf875c26ed00c7df5b0d9c2d00e4d346f6d8c9d56a1a30e2",
+    "data_sha256": "bb375142d51c3afa0a96b2cefb27e54dbb375016754daae5679f696975be7f73",
+    "training": 27,
+    "validation": 6,
+    "seed": 17017,
+    "accumulate": 4,
+    "learning_rates": [
+      3e-07,
+      1e-06,
+      3e-07
+    ],
+    "weight_decay": 1e-06,
+    "gradient_clip": 0.5,
+    "losses": {
+      "position_weight": 0.02,
+      "contact_weights": [
+        0.2,
+        0.12
+      ],
+      "self_proposal_weight": 0.03,
+      "robot_proposal_weight": 0.02,
+      "mask_inactive_contacts": true,
+      "isolate_contact_queries": true
+    },
+    "validation_interval": 250,
+    "gpu": "NVIDIA GeForce RTX 3070 Laptop GPU",
+    "torch": "2.14.1+cu126",
+    "warp": "1.18.0",
+    "robot_response": "candidate-midpoint",
+    "shape_targets": "Audited independent VBD frames only",
+    "stage_gate": "Finite rollouts/grip; <=10% scene RMSE regression; stage 2 self paths nonregressing",
+    "joint_robot_fraction": 0.5,
+    "data_note": "9 existing robot sources + 18 procedural initial-contact episodes"
+  },
+  "preflight": {
+    "passed": true,
+    "parameters": 29142,
+    "cases": {
+      "self": {
+        "training_calls": 40,
+        "inference_calls": 40,
+        "steps": 8,
+        "self_objective": 0.005190945230424404,
+        "self_parameter_gradient_norm": 0.5644751787185669,
+        "max_difference_mm": 0.0,
+        "physical_peak": 1.1565214395523071,
+        "robot_loss": 0.0,
+        "self_loss": 0.00025465042563155293,
+        "active_self_queries": 2,
+        "initial_ipc_clear": true
+      },
+      "joint": {
+        "training_calls": 40,
+        "inference_calls": 40,
+        "steps": 8,
+        "self_objective": 0.005473553203046322,
+        "self_parameter_gradient_norm": 0.7171539068222046,
+        "max_difference_mm": 0.0,
+        "physical_peak": 1.1650302410125732,
+        "robot_loss": 0.028759006410837173,
+        "self_loss": 0.0005347350379452109,
+        "active_self_queries": 2,
+        "initial_ipc_clear": true
+      }
+    }
+  },
+  "window_checks": {
+    "passed": true,
+    "cases": [
+      {
+        "kind": "general",
+        "name": "hang-release-train-00-00",
+        "start": 0,
+        "horizon": 8,
+        "calls": 40,
+        "loss": 0.25890547037124634,
+        "physical_peak": 0.2600119709968567,
+        "gradient_norm": 33.694091796875,
+        "eligible": true,
+        "self_loss": 0.0,
+        "robot_loss": 0.0
+      },
+      {
+        "kind": "general",
+        "name": "hang-release-train-03-06",
+        "start": 16,
+        "horizon": 8,
+        "calls": 40,
+        "loss": 0.15355804562568665,
+        "physical_peak": 0.06862591207027435,
+        "gradient_norm": 96.91634368896484,
+        "eligible": true,
+        "self_loss": 0.0023160430137068033,
+        "robot_loss": 0.0
+      },
+      {
+        "kind": "general",
+        "name": "handoff-train-00-00",
+        "start": 488,
+        "horizon": 8,
+        "calls": 40,
+        "loss": 0.2569025158882141,
+        "physical_peak": 0.24877320230007172,
+        "gradient_norm": 126.63368225097656,
+        "eligible": true,
+        "self_loss": 0.0,
+        "robot_loss": 0.0
+      },
+      {
+        "kind": "general",
+        "name": "handoff-train-02-04",
+        "start": 8,
+        "horizon": 8,
+        "calls": 40,
+        "loss": 0.17427825927734375,
+        "physical_peak": 0.13284428417682648,
+        "gradient_norm": 119.07742309570312,
+        "eligible": true,
+        "self_loss": 0.0,
+        "robot_loss": 0.0
+      },
+      {
+        "kind": "self",
+        "name": "self-fold-9-0",
+        "start": 0,
+        "horizon": 16,
+        "calls": 80,
+        "loss": 1.1336584091186523,
+        "physical_peak": 1.1565214395523071,
+        "gradient_norm": 368.0215759277344,
+        "eligible": true,
+        "self_loss": 0.00012732521281577647,
+        "robot_loss": 0.0
+      },
+      {
+        "kind": "self",
+        "name": "self-fold-13-0",
+        "start": 0,
+        "horizon": 16,
+        "calls": 80,
+        "loss": 0.5439561605453491,
+        "physical_peak": 0.553602397441864,
+        "gradient_norm": 466.8401794433594,
+        "eligible": true,
+        "self_loss": 1.8541855979492539e-06,
+        "robot_loss": 0.0
+      },
+      {
+        "kind": "self",
+        "name": "self-fold-17-0",
+        "start": 0,
+        "horizon": 16,
+        "calls": 80,
+        "loss": 0.31893157958984375,
+        "physical_peak": 0.3235187530517578,
+        "gradient_norm": 359.0911865234375,
+        "eligible": true,
+        "self_loss": 0.0,
+        "robot_loss": 0.0
+      },
+      {
+        "kind": "joint",
+        "name": "joint-fold-9-0",
+        "start": 0,
+        "horizon": 32,
+        "calls": 160,
+        "loss": 1.1272687911987305,
+        "physical_peak": 1.1650302410125732,
+        "gradient_norm": 709.2000122070312,
+        "eligible": true,
+        "self_loss": 0.00013368375948630273,
+        "robot_loss": 0.007189751602709293
+      },
+      {
+        "kind": "joint",
+        "name": "hang-release-train-02-04",
+        "start": 0,
+        "horizon": 32,
+        "calls": 160,
+        "loss": 0.32359829545021057,
+        "physical_peak": 0.11218521744012833,
+        "gradient_norm": 3504.7998046875,
+        "eligible": true,
+        "self_loss": 0.007635371759533882,
+        "robot_loss": 0.833554208278656
+      },
+      {
+        "kind": "joint",
+        "name": "hang-release-train-03-06",
+        "start": 192,
+        "horizon": 32,
+        "calls": 160,
+        "loss": 0.3333093523979187,
+        "physical_peak": 0.1384316086769104,
+        "gradient_norm": 4524.4072265625,
+        "eligible": true,
+        "self_loss": 0.0002738378825597465,
+        "robot_loss": 0.924675464630127
+      }
+    ]
+  },
+  "resume_check": {
+    "source_step": 1,
+    "resumed_step": 2,
+    "maximum_parameter_difference": 0.0,
+    "optimizer_equal": true,
+    "rng_equal": true,
+    "torch_rng_equal": true,
+    "cuda_rng_equal": true,
+    "stage_loss_equal": true,
+    "counts_equal": true,
+    "passed": true
+  },
+  "data": {
+    "version": "v0.17",
+    "episodes": [
+      {
+        "name": "hang-release-train-00-00",
+        "kind": "robot_source",
+        "source": {
+          "name": "hang-release-train-00-00",
+          "split": "train",
+          "stage": 1,
+          "motion_family": "hang-release-train-00",
+          "clock": 1.0270468785922549,
+          "asset": "9",
+          "asset_sha256": "e3dee21dc52aaf3ca45a1a7aebc367591b7a524c0dc89a91ad3c42dbc1401571",
+          "asset_source": "procedural square",
+          "episode": "episodes/hang-release-train-00-00.npz",
+          "vertices": 81,
+          "steps": 524,
+          "colliders": "../../motions/hang-release-train-00/colliders.npz",
+          "colliders_sha256": "58b0dbc7e17e905f991ccdac18fb4db4e368b56692af81d67f8fb44d7ff5dda4",
+          "constraints": {
+            "removed_guide_vertices": 0,
+            "removed_guide_vertex_frames": 0,
+            "grasp_conflict_frames": 0,
+            "released_grasp_patch_vertices": 0
+          },
+          "repaired_mesh_sha256": "4946f223efe5853c9c338985ac4a4461cb9bca5c56d49dccca1cbf4dc394b49d"
+        },
+        "general": [
+          0,
+          8,
+          16,
+          24,
+          32,
+          40,
+          48,
+          56,
+          64,
+          72,
+          80,
+          88,
+          96,
+          104,
+          112,
+          120,
+          128,
+          136,
+          144,
+          152,
+          160,
+          168,
+          176,
+          184,
+          192,
+          200
+        ],
+        "self": [],
+        "robot": [
+          208,
+          216,
+          224,
+          232,
+          240,
+          248,
+          256,
+          264,
+          272,
+          280,
+          288,
+          296,
+          304,
+          312,
+          320,
+          328,
+          336,
+          344,
+          352,
+          360,
+          368,
+          376,
+          384,
+          392
+        ],
+        "joint": [],
+        "first_unstable": null,
+        "asset": "9",
+        "source_sha256": "1aaa0f95513dcd76efd2d657dbb71d26a60659e228ad2b42e14cf0545632353c",
+        "window_audited": true,
+        "initial_self_intersection_rejections": 0
+      },
+      {
+        "name": "hang-release-train-02-04",
+        "kind": "robot_source",
+        "source": {
+          "name": "hang-release-train-02-04",
+          "split": "train",
+          "stage": 1,
+          "motion_family": "hang-release-train-02",
+          "clock": 1.0143337794807021,
+          "asset": "hood-tshirt",
+          "asset_sha256": "99fa4555704a5c28472b40d710497e90f68b64113409898599a4743b5402f2fa",
+          "asset_source": "https://drive.google.com/file/d/1RdA4L6Fy50VsKZ8k7ySp5ps5YtWoHSgs/view",
+          "episode": "episodes/hang-release-train-02-04.npz",
+          "vertices": 508,
+          "steps": 517,
+          "colliders": "../../motions/hang-release-train-02/colliders.npz",
+          "colliders_sha256": "ecc1593d287811022f3918219c51fb839ae4c920683af0dbd1d4466d2e7dce9d",
+          "constraints": {
+            "removed_guide_vertices": 0,
+            "removed_guide_vertex_frames": 0,
+            "grasp_conflict_frames": 0,
+            "released_grasp_patch_vertices": 0
+          },
+          "repaired_mesh_sha256": "dfab48c5d4d1041475309edd0579ba563a9ccc961bcb03f61264ffdc37633b52"
+        },
+        "general": [],
+        "self": [
+          440,
+          448
+        ],
+        "robot": [
+          0,
+          8,
+          16,
+          24,
+          32,
+          40,
+          48,
+          56,
+          64,
+          72,
+          80,
+          88,
+          96,
+          104,
+          112,
+          120,
+          128,
+          136,
+          144,
+          152,
+          160,
+          168,
+          176,
+          184,
+          192,
+          200,
+          208,
+          216,
+          224,
+          232,
+          240,
+          248,
+          256,
+          264,
+          272,
+          280,
+          288,
+          296,
+          304,
+          312,
+          320,
+          328,
+          336,
+          344,
+          352,
+          360,
+          368,
+          376,
+          384,
+          392,
+          400,
+          408,
+          416,
+          424,
+          432
+        ],
+        "joint": [
+          0,
+          8,
+          16,
+          24,
+          32,
+          40,
+          48,
+          56,
+          64,
+          72,
+          80,
+          88,
+          96,
+          104,
+          112,
+          120,
+          128,
+          136,
+          144,
+          152,
+          160,
+          168,
+          176,
+          184,
+          192,
+          200,
+          208,
+          216,
+          224,
+          232,
+          240,
+          248,
+          256,
+          264,
+          272,
+          280,
+          288,
+          296,
+          304,
+          312,
+          320,
+          328,
+          336,
+          344,
+          352,
+          360,
+          368,
+          376,
+          384,
+          392,
+          400,
+          408,
+          416,
+          424,
+          432
+        ],
+        "first_unstable": null,
+        "asset": "hood-tshirt",
+        "source_sha256": "2e9eb03f46bf6b773497cbd5bfd228b549f08daef87cce247a906f5d4533113c",
+        "window_audited": true,
+        "initial_self_intersection_rejections": 0
+      },
+      {
+        "name": "hang-release-train-03-06",
+        "kind": "robot_source",
+        "source": {
+          "name": "hang-release-train-03-06",
+          "split": "train",
+          "stage": 1,
+          "motion_family": "hang-release-train-03",
+          "clock": 0.8857156329946249,
+          "asset": "contourcraft-cindy_020-bottom_skirt",
+          "asset_sha256": "71ea523ab5d3a819a285d016914b206503a8a60405464d1587bf2d13e801ffce",
+          "asset_source": "https://drive.google.com/file/d/1NfxAeaC2va8TWMjiO_gbAcVPnZ8BYFPD/view",
+          "episode": "episodes/hang-release-train-03-06.npz",
+          "vertices": 429,
+          "steps": 452,
+          "colliders": "../../motions/hang-release-train-03/colliders.npz",
+          "colliders_sha256": "b8eb10a1db010aae8cd7a9362f0b80f420a86816662dbb8c024cea7420ae3155",
+          "constraints": {
+            "removed_guide_vertices": 0,
+            "removed_guide_vertex_frames": 0,
+            "grasp_conflict_frames": 0,
+            "released_grasp_patch_vertices": 0
+          },
+          "repaired_mesh_sha256": "26469a2795dd0f68f3e0464c8b252825bfdd5d7e20068eec35e39eeba4b9ef19"
+        },
+        "general": [
+          16,
+          24,
+          32
+        ],
+        "self": [
+          0,
+          8,
+          104,
+          112,
+          120,
+          128,
+          136,
+          144,
+          152,
+          160,
+          168,
+          176,
+          184
+        ],
+        "robot": [
+          192,
+          200,
+          208,
+          216,
+          224,
+          232,
+          240,
+          248,
+          256,
+          264,
+          272,
+          280,
+          288,
+          296,
+          304,
+          312,
+          320,
+          328,
+          336,
+          344,
+          352,
+          360,
+          368,
+          376
+        ],
+        "joint": [
+          192,
+          216,
+          224,
+          232,
+          240,
+          248,
+          256,
+          264,
+          272,
+          280,
+          288,
+          296,
+          304,
+          312,
+          320,
+          328,
+          336
+        ],
+        "first_unstable": null,
+        "asset": "contourcraft-cindy_020-bottom_skirt",
+        "source_sha256": "a00a5d7fc843569a77ecaf518b2cae10170f0687f8d9d81914472d37ff339d4e",
+        "window_audited": true,
+        "initial_self_intersection_rejections": 0
+      },
+      {
+        "name": "handoff-train-00-00",
+        "kind": "robot_source",
+        "source": {
+          "name": "handoff-train-00-00",
+          "split": "train",
+          "stage": 2,
+          "motion_family": "handoff-train-00",
+          "clock": 0.9974454620738012,
+          "asset": "9",
+          "asset_sha256": "e3dee21dc52aaf3ca45a1a7aebc367591b7a524c0dc89a91ad3c42dbc1401571",
+          "asset_source": "procedural square",
+          "episode": "episodes/handoff-train-00-00.npz",
+          "vertices": 81,
+          "steps": 613,
+          "colliders": "../../motions/handoff-train-00/colliders.npz",
+          "colliders_sha256": "0f2e94a04da091f87dc4eeacddd629cc193d82507d2cfcc963838f624240992b",
+          "constraints": {
+            "removed_guide_vertices": 0,
+            "removed_guide_vertex_frames": 0,
+            "grasp_conflict_frames": 0,
+            "released_grasp_patch_vertices": 0
+          },
+          "repaired_mesh_sha256": "c90581b21f91bdbfb201b4c2435e0fe99518bc240e96f97dacc681de3e2a2b8d"
+        },
+        "general": [
+          488,
+          496,
+          504,
+          512,
+          520,
+          528,
+          536,
+          544
+        ],
+        "self": [],
+        "robot": [
+          0,
+          8,
+          16,
+          24,
+          32,
+          40,
+          48,
+          56,
+          64,
+          72,
+          80,
+          88,
+          96,
+          104,
+          112,
+          120,
+          128,
+          136,
+          144,
+          152,
+          160,
+          168,
+          176,
+          184,
+          192,
+          200,
+          208,
+          216,
+          224,
+          232,
+          240,
+          248,
+          256,
+          264,
+          272,
+          280,
+          288,
+          296,
+          304,
+          312,
+          320,
+          328,
+          336,
+          344,
+          352,
+          360,
+          368,
+          376,
+          384,
+          392,
+          400,
+          408,
+          416,
+          424,
+          432,
+          440,
+          448,
+          456,
+          464,
+          472,
+          480
+        ],
+        "joint": [],
+        "first_unstable": null,
+        "asset": "9",
+        "source_sha256": "13db856f971d309c8f518e7d511c2b33496053ae4baaf51876e1dd17a64a8531",
+        "window_audited": true,
+        "initial_self_intersection_rejections": 0
+      },
+      {
+        "name": "handoff-train-02-04",
+        "kind": "robot_source",
+        "source": {
+          "name": "handoff-train-02-04",
+          "split": "train",
+          "stage": 2,
+          "motion_family": "handoff-train-02",
+          "clock": 1.0934911156802876,
+          "asset": "hood-tshirt",
+          "asset_sha256": "99fa4555704a5c28472b40d710497e90f68b64113409898599a4743b5402f2fa",
+          "asset_source": "https://drive.google.com/file/d/1RdA4L6Fy50VsKZ8k7ySp5ps5YtWoHSgs/view",
+          "episode": "episodes/handoff-train-02-04.npz",
+          "vertices": 508,
+          "steps": 672,
+          "colliders": "../../motions/handoff-train-02/colliders.npz",
+          "colliders_sha256": "1fbc5ca11c443378e84820eec209ef364c01d975881875cd8b200974ed5688d9",
+          "constraints": {
+            "removed_guide_vertices": 0,
+            "removed_guide_vertex_frames": 0,
+            "grasp_conflict_frames": 0,
+            "released_grasp_patch_vertices": 0
+          },
+          "repaired_mesh_sha256": "f38d8b044a19d6f06a594db9a81c8105d277e6b7c4fc6343791908f812d984a9"
+        },
+        "general": [
+          8,
+          16,
+          24,
+          32,
+          40,
+          48,
+          56,
+          64,
+          72,
+          80,
+          88,
+          96,
+          104,
+          112,
+          120,
+          128,
+          136,
+          144,
+          152,
+          160,
+          168,
+          176,
+          184,
+          192,
+          200,
+          208,
+          216,
+          224,
+          232,
+          240,
+          248,
+          256,
+          264,
+          272,
+          280,
+          288,
+          296,
+          304,
+          312,
+          320,
+          328,
+          336,
+          344,
+          352,
+          360,
+          368,
+          376,
+          384,
+          392,
+          400,
+          408,
+          416,
+          424,
+          432,
+          440,
+          448,
+          456,
+          464,
+          472,
+          480,
+          488,
+          496,
+          504,
+          512,
+          520,
+          528,
+          536,
+          544,
+          552,
+          560,
+          568
+        ],
+        "self": [
+          0
+        ],
+        "robot": [],
+        "joint": [],
+        "first_unstable": null,
+        "asset": "hood-tshirt",
+        "source_sha256": "c4a9cfbb4d02a63796117fb5ffa7522c38b2431a93d9b853aacf0ac6861dc1c5",
+        "window_audited": true,
+        "initial_self_intersection_rejections": 0
+      },
+      {
+        "name": "handoff-train-03-06",
+        "kind": "robot_source",
+        "source": {
+          "name": "handoff-train-03-06",
+          "split": "train",
+          "stage": 2,
+          "motion_family": "handoff-train-03",
+          "clock": 0.9167529902109269,
+          "asset": "contourcraft-cindy_020-bottom_skirt",
+          "asset_sha256": "71ea523ab5d3a819a285d016914b206503a8a60405464d1587bf2d13e801ffce",
+          "asset_source": "https://drive.google.com/file/d/1NfxAeaC2va8TWMjiO_gbAcVPnZ8BYFPD/view",
+          "episode": "episodes/handoff-train-03-06.npz",
+          "vertices": 428,
+          "steps": 564,
+          "colliders": "../../motions/handoff-train-03/colliders.npz",
+          "colliders_sha256": "a2cb1d667f708561cda33ff1998eb6b9ff0e5ad71964a0b26d52132119d419f0",
+          "constraints": {
+            "removed_guide_vertices": 0,
+            "removed_guide_vertex_frames": 0,
+            "grasp_conflict_frames": 0,
+            "released_grasp_patch_vertices": 0
+          },
+          "repaired_mesh_sha256": "3f43a77501c6ec8e65f2a3252ee22e4327d102a111616e2831292485c513c905"
+        },
+        "general": [],
+        "self": [
+          0
+        ],
+        "robot": [],
+        "joint": [],
+        "first_unstable": null,
+        "asset": "contourcraft-cindy_020-bottom_skirt",
+        "source_sha256": "c5749d752957703f8cc7e41df4c38297f965ebc1007b47c0168d457aadf7d342",
+        "window_audited": true,
+        "initial_self_intersection_rejections": 0
+      },
+      {
+        "name": "sequential-fold-train-00-02",
+        "kind": "robot_source",
+        "source": {
+          "name": "sequential-fold-train-00-02",
+          "split": "train",
+          "stage": 3,
+          "motion_family": "sequential-fold-train-00",
+          "clock": 1.1137962617491524,
+          "asset": "13",
+          "asset_sha256": "47903e8acbd066956fb97fd632f26b8792aed6340ce3cbd24d1256f43b840ec3",
+          "asset_source": "procedural square",
+          "episode": "episodes/sequential-fold-train-00-02.npz",
+          "vertices": 169,
+          "steps": 885,
+          "colliders": "../../motions/sequential-fold-train-00/colliders.npz",
+          "colliders_sha256": "d8f0aac9998b5bb987abcae901d64a85f945ef2f8ae8a3e39490b500aa94972a",
+          "constraints": {
+            "removed_guide_vertices": 0,
+            "removed_guide_vertex_frames": 0,
+            "grasp_conflict_frames": 0,
+            "released_grasp_patch_vertices": 0
+          },
+          "repaired_mesh_sha256": "1e2676ad3fd904a2185f11703762ccb1cd9c40a086478e9e422cc45e6ca99c1d"
+        },
+        "general": [],
+        "self": [],
+        "robot": [
+          0,
+          8,
+          16,
+          24,
+          32,
+          40,
+          48,
+          56,
+          88,
+          96,
+          104,
+          112,
+          120,
+          128,
+          136,
+          144,
+          152,
+          160,
+          168,
+          176,
+          184,
+          208,
+          216,
+          224,
+          232,
+          240,
+          248,
+          256,
+          264,
+          272,
+          280,
+          288,
+          296,
+          328
+        ],
+        "joint": [],
+        "first_unstable": 400,
+        "asset": "13",
+        "source_sha256": "eb42381a8e9c3a141a31bbbc2166d508277f6c76aa26e84818a600308623cc5b",
+        "window_audited": true,
+        "initial_self_intersection_rejections": 0
+      },
+      {
+        "name": "sequential-fold-train-01-04",
+        "kind": "robot_source",
+        "source": {
+          "name": "sequential-fold-train-01-04",
+          "split": "train",
+          "stage": 3,
+          "motion_family": "sequential-fold-train-01",
+          "clock": 1.1100375170654007,
+          "asset": "17",
+          "asset_sha256": "73be3040adb6ddf42cd0c3d61fd08f8626388b61fb9c24c57e83c15a507acdb4",
+          "asset_source": "procedural square",
+          "episode": "episodes/sequential-fold-train-01-04.npz",
+          "vertices": 289,
+          "steps": 882,
+          "colliders": "../../motions/sequential-fold-train-01/colliders.npz",
+          "colliders_sha256": "8c4743d0f6d85b2788542e7c7e679df002447969e98c3b6daf5c915305d4d0d9",
+          "constraints": {
+            "removed_guide_vertices": 0,
+            "removed_guide_vertex_frames": 0,
+            "grasp_conflict_frames": 0,
+            "released_grasp_patch_vertices": 0
+          },
+          "repaired_mesh_sha256": "75397db9e684421e38925d38fcb1f25a1a17633e5ea1f22b5bf58997ce6e51d2"
+        },
+        "general": [],
+        "self": [],
+        "robot": [
+          0,
+          8,
+          16,
+          24,
+          32,
+          40,
+          48,
+          56,
+          64,
+          72,
+          80,
+          88,
+          96,
+          104,
+          112,
+          120,
+          128,
+          168,
+          176,
+          184,
+          192,
+          200,
+          208,
+          216,
+          224,
+          232,
+          240,
+          248,
+          256,
+          264,
+          272,
+          280,
+          288
+        ],
+        "joint": [],
+        "first_unstable": 400,
+        "asset": "17",
+        "source_sha256": "77818d4efa697bc547200f9673c676ae21811377588c87d08bcc7b0c7e5df75c",
+        "window_audited": true,
+        "initial_self_intersection_rejections": 0
+      },
+      {
+        "name": "sequential-fold-train-03-06",
+        "kind": "robot_source",
+        "source": {
+          "name": "sequential-fold-train-03-06",
+          "split": "train",
+          "stage": 3,
+          "motion_family": "sequential-fold-train-03",
+          "clock": 0.9837530001132726,
+          "asset": "21",
+          "asset_sha256": "24bb3758f8f157d358cd7fee50f3e37adf2fc847c2d99c30ebbebcf7cfc02f0d",
+          "asset_source": "procedural square",
+          "episode": "episodes/sequential-fold-train-03-06.npz",
+          "vertices": 441,
+          "steps": 782,
+          "colliders": "../../motions/sequential-fold-train-03/colliders.npz",
+          "colliders_sha256": "bd5c87d3b95bc4d80445ceb110903604d5c014284c09c85ff9937d22436fe1bd",
+          "constraints": {
+            "removed_guide_vertices": 0,
+            "removed_guide_vertex_frames": 0,
+            "grasp_conflict_frames": 0,
+            "released_grasp_patch_vertices": 0
+          },
+          "repaired_mesh_sha256": "7530fae5c13c8071c331ad7dab779630734c46b3068f63d5d35ba38901741944"
+        },
+        "general": [],
+        "self": [
+          72,
+          80,
+          88,
+          96,
+          104
+        ],
+        "robot": [
+          0,
+          8,
+          16,
+          24,
+          32,
+          40,
+          48,
+          56
+        ],
+        "joint": [],
+        "first_unstable": 352,
+        "asset": "21",
+        "source_sha256": "08658d5e0a8364090cea2cd69a83506f01ba58432cf8d5506ed2b91edd5c8395",
+        "window_audited": true,
+        "initial_self_intersection_rejections": 15
+      },
+      {
+        "name": "self-fold-9-0",
+        "kind": "synthetic",
+        "asset": "procedural-square-9",
+        "general": [],
+        "self": [
+          0
+        ],
+        "robot": [],
+        "joint": [],
+        "initial_ipc_clear": true,
+        "gap_mm": 1.1,
+        "vertices": 81,
+        "source_sha256": "61e1f7517a4c12e66355a310060eacea9c15af7bab21f6b1ebe3813d7e0adc9a"
+      },
+      {
+        "name": "joint-fold-9-0",
+        "kind": "synthetic",
+        "asset": "procedural-square-9",
+        "general": [],
+        "self": [
+          0
+        ],
+        "robot": [
+          0
+        ],
+        "joint": [
+          0
+        ],
+        "initial_ipc_clear": true,
+        "gap_mm": 1.1,
+        "vertices": 81,
+        "source_sha256": "75c5c799b616641653197c6cbc99d1956425a359f080a4acd3cb13366cedcf32"
+      },
+      {
+        "name": "self-fold-9-1",
+        "kind": "synthetic",
+        "asset": "procedural-square-9",
+        "general": [],
+        "self": [
+          0
+        ],
+        "robot": [],
+        "joint": [],
+        "initial_ipc_clear": true,
+        "gap_mm": 1.3,
+        "vertices": 81,
+        "source_sha256": "233946a2ba8d9f7d9c162e4ed49b27a9c62d3fa00d59d81985f868202f852b13"
+      },
+      {
+        "name": "joint-fold-9-1",
+        "kind": "synthetic",
+        "asset": "procedural-square-9",
+        "general": [],
+        "self": [
+          0
+        ],
+        "robot": [
+          0
+        ],
+        "joint": [
+          0
+        ],
+        "initial_ipc_clear": true,
+        "gap_mm": 1.3,
+        "vertices": 81,
+        "source_sha256": "f5ce602a567c3a2b226ec49aa50825adfa3f982ddbae6f4c49744cc370b5cfc0"
+      },
+      {
+        "name": "self-fold-9-2",
+        "kind": "synthetic",
+        "asset": "procedural-square-9",
+        "general": [],
+        "self": [
+          0
+        ],
+        "robot": [],
+        "joint": [],
+        "initial_ipc_clear": true,
+        "gap_mm": 1.45,
+        "vertices": 81,
+        "source_sha256": "d310f447f6968c06918adfd8fd93e22a2122940c4c2694cf84fa0e9a306ab19a"
+      },
+      {
+        "name": "joint-fold-9-2",
+        "kind": "synthetic",
+        "asset": "procedural-square-9",
+        "general": [],
+        "self": [
+          0
+        ],
+        "robot": [
+          0
+        ],
+        "joint": [
+          0
+        ],
+        "initial_ipc_clear": true,
+        "gap_mm": 1.45,
+        "vertices": 81,
+        "source_sha256": "29cd6f91cc684675e14be9ebb22885e9f428999cd2ec20b5263019700d404966"
+      },
+      {
+        "name": "self-fold-13-0",
+        "kind": "synthetic",
+        "asset": "procedural-square-13",
+        "general": [],
+        "self": [
+          0
+        ],
+        "robot": [],
+        "joint": [],
+        "initial_ipc_clear": true,
+        "gap_mm": 1.1,
+        "vertices": 169,
+        "source_sha256": "353897a747ac954ca5b2b9eb0f155b37f50f6f57bb09b5c9e9b64ab2dce2cfff"
+      },
+      {
+        "name": "joint-fold-13-0",
+        "kind": "synthetic",
+        "asset": "procedural-square-13",
+        "general": [],
+        "self": [
+          0
+        ],
+        "robot": [
+          0
+        ],
+        "joint": [
+          0
+        ],
+        "initial_ipc_clear": true,
+        "gap_mm": 1.1,
+        "vertices": 169,
+        "source_sha256": "a62cbdf60a53393b65386c15f88e83e09725fccaaaa6cec832079a3365b7defc"
+      },
+      {
+        "name": "self-fold-13-1",
+        "kind": "synthetic",
+        "asset": "procedural-square-13",
+        "general": [],
+        "self": [
+          0
+        ],
+        "robot": [],
+        "joint": [],
+        "initial_ipc_clear": true,
+        "gap_mm": 1.3,
+        "vertices": 169,
+        "source_sha256": "159f61a9d755619d997e9849a2bed5329962f762a189db6d722cb0b3c5e0bd7b"
+      },
+      {
+        "name": "joint-fold-13-1",
+        "kind": "synthetic",
+        "asset": "procedural-square-13",
+        "general": [],
+        "self": [
+          0
+        ],
+        "robot": [
+          0
+        ],
+        "joint": [
+          0
+        ],
+        "initial_ipc_clear": true,
+        "gap_mm": 1.3,
+        "vertices": 169,
+        "source_sha256": "b61c162f4361750fca84e78b4fed36f9fae04455292dc396238dac6aacffa62b"
+      },
+      {
+        "name": "self-fold-13-2",
+        "kind": "synthetic",
+        "asset": "procedural-square-13",
+        "general": [],
+        "self": [
+          0
+        ],
+        "robot": [],
+        "joint": [],
+        "initial_ipc_clear": true,
+        "gap_mm": 1.45,
+        "vertices": 169,
+        "source_sha256": "f41359b8c4064dde7bbb3e054b709ce7c44de292b29c287aab980c362e2e048c"
+      },
+      {
+        "name": "joint-fold-13-2",
+        "kind": "synthetic",
+        "asset": "procedural-square-13",
+        "general": [],
+        "self": [
+          0
+        ],
+        "robot": [
+          0
+        ],
+        "joint": [
+          0
+        ],
+        "initial_ipc_clear": true,
+        "gap_mm": 1.45,
+        "vertices": 169,
+        "source_sha256": "bbb30c01f4c0755b3815db6248a12c4e590ea94a569f0c2f14ea4d4b1af9d629"
+      },
+      {
+        "name": "self-fold-17-0",
+        "kind": "synthetic",
+        "asset": "procedural-square-17",
+        "general": [],
+        "self": [
+          0
+        ],
+        "robot": [],
+        "joint": [],
+        "initial_ipc_clear": true,
+        "gap_mm": 1.1,
+        "vertices": 289,
+        "source_sha256": "6687255f85d36fc5943a77f5eab1035b8f349881c40ebd97f1e5a416eab5145f"
+      },
+      {
+        "name": "joint-fold-17-0",
+        "kind": "synthetic",
+        "asset": "procedural-square-17",
+        "general": [],
+        "self": [
+          0
+        ],
+        "robot": [
+          0
+        ],
+        "joint": [
+          0
+        ],
+        "initial_ipc_clear": true,
+        "gap_mm": 1.1,
+        "vertices": 289,
+        "source_sha256": "3abe2ae87d7fa03c5b81ad1efd9baa1825f8968e5e325efbc438986f3af6f397"
+      },
+      {
+        "name": "self-fold-17-1",
+        "kind": "synthetic",
+        "asset": "procedural-square-17",
+        "general": [],
+        "self": [
+          0
+        ],
+        "robot": [],
+        "joint": [],
+        "initial_ipc_clear": true,
+        "gap_mm": 1.3,
+        "vertices": 289,
+        "source_sha256": "1860b509369e48fac77175d367047aadf989326926ccaf38fb25038645be996a"
+      },
+      {
+        "name": "joint-fold-17-1",
+        "kind": "synthetic",
+        "asset": "procedural-square-17",
+        "general": [],
+        "self": [
+          0
+        ],
+        "robot": [
+          0
+        ],
+        "joint": [
+          0
+        ],
+        "initial_ipc_clear": true,
+        "gap_mm": 1.3,
+        "vertices": 289,
+        "source_sha256": "f7eab83389a7256cf5a12a22c2aa0eb8ebe76e1dc9f64eb09447bbe1562fa90d"
+      },
+      {
+        "name": "self-fold-17-2",
+        "kind": "synthetic",
+        "asset": "procedural-square-17",
+        "general": [],
+        "self": [
+          0
+        ],
+        "robot": [],
+        "joint": [],
+        "initial_ipc_clear": true,
+        "gap_mm": 1.45,
+        "vertices": 289,
+        "source_sha256": "76f8098e9a633e0ab88b7729b7682e030c6a51804a302800169c0a30b96e831f"
+      },
+      {
+        "name": "joint-fold-17-2",
+        "kind": "synthetic",
+        "asset": "procedural-square-17",
+        "general": [],
+        "self": [
+          0
+        ],
+        "robot": [
+          0
+        ],
+        "joint": [
+          0
+        ],
+        "initial_ipc_clear": true,
+        "gap_mm": 1.45,
+        "vertices": 289,
+        "source_sha256": "662c3a82e12796363afab757a0146bb3b99c60ec7568fdd91a7f76e9a0e9f101"
+      }
+    ],
+    "complete": true,
+    "counts": {
+      "general": 108,
+      "self": 40,
+      "robot": 248,
+      "joint": 81
+    },
+    "protocol_version": 2
+  },
+  "status": {
+    "stage": 1,
+    "step": 13,
+    "phase": "training",
+    "stage_completed": {
+      "1": 13
+    },
+    "activity": [
+      "Stage 1 10/500 · 평균 loss 0.26992 · 복구 저장 완료",
+      "일반 천 운동 · 8스텝 전개 · 5회 호출 고정",
+      "Stage 1 11/500 · 평균 loss 0.277396 · 복구 저장 완료",
+      "일반 천 운동 · 8스텝 전개 · 5회 호출 고정",
+      "Stage 1 12/500 · 평균 loss 0.275358 · 복구 저장 완료",
+      "일반 천 운동 · 8스텝 전개 · 5회 호출 고정",
+      "Stage 1 13/500 · 평균 loss 0.273255 · 복구 저장 완료",
+      "일반 천 운동 · 8스텝 전개 · 5회 호출 고정"
+    ],
+    "updated": "2026-12-11T08:47:09.023278+00:00",
+    "error": null,
+    "stage_step": 13,
+    "checkpoint": 13,
+    "windows": 52,
+    "physics_steps": 416,
+    "seen_episodes": 4,
+    "sampler_counts": {
+      "general": 52
+    }
+  },
+  "training_snapshot": {
+    "updates": 13,
+    "first_updates": [
+      {
+        "step": 1,
+        "stage": 1,
+        "stage_step": 1,
+        "variant": "stage-1",
+        "loss": 0.3001936301589012,
+        "stage_loss_sum": 0.3001936301589012,
+        "cumulative_loss": 0.3001936301589012,
+        "gradient_norm": 25.019533157348633,
+        "self_active_fraction": 0.0,
+        "robot_active_fraction": 0.0,
+        "horizon": 8,
+        "windows": [
+          {
+            "episode": "hang-release-train-00-00",
+            "start": 88,
+            "kind": "general",
+            "loss": 0.30822667479515076,
+            "physical_peak": 0.2664341628551483,
+            "terms": [
+              0.26259317994117737,
+              0.0,
+              0.0,
+              0.0,
+              0.013721147552132607
+            ],
+            "self_active": false,
+            "self_candidates": 0,
+            "robot_active": false,
+            "shape_frames": 8
+          },
+          {
+            "episode": "hang-release-train-00-00",
+            "start": 120,
+            "kind": "general",
+            "loss": 0.3720130920410156,
+            "physical_peak": 0.3253284692764282,
+            "terms": [
+              0.31751060485839844,
+              0.0,
+              0.0,
+              0.0,
+              0.007761653512716293
+            ],
+            "self_active": false,
+            "self_candidates": 0,
+            "robot_active": false,
+            "shape_frames": 8
+          },
+          {
+            "episode": "handoff-train-02-04",
+            "start": 240,
+            "kind": "general",
+            "loss": 0.24016326665878296,
+            "physical_peak": 0.17698036134243011,
+            "terms": [
+              0.1769312024116516,
+              0.0,
+              0.0,
+              9.455539839109406e-05,
+              0.006658473052084446
+            ],
+            "self_active": false,
+            "self_candidates": 26539,
+            "robot_active": false,
+            "shape_frames": 8
+          },
+          {
+            "episode": "hang-release-train-00-00",
+            "start": 64,
+            "kind": "general",
+            "loss": 0.2803714871406555,
+            "physical_peak": 0.24910002946853638,
+            "terms": [
+              0.24860739707946777,
+              0.0,
+              0.0,
+              0.0,
+              0.005074094980955124
+            ],
+            "self_active": false,
+            "self_candidates": 0,
+            "robot_active": false,
+            "shape_frames": 8
+          }
+        ],
+        "rejected": 0,
+        "seconds": 11.225817844000005,
+        "calls_per_step": 5
+      },
+      {
+        "step": 2,
+        "stage": 1,
+        "stage_step": 2,
+        "variant": "stage-1",
+        "loss": 0.31637511402368546,
+        "stage_loss_sum": 0.6165687441825867,
+        "cumulative_loss": 0.6165687441825867,
+        "gradient_norm": 70.8408432006836,
+        "self_active_fraction": 0.25,
+        "robot_active_fraction": 0.0,
+        "horizon": 8,
+        "windows": [
+          {
+            "episode": "hang-release-train-03-06",
+            "start": 24,
+            "kind": "general",
+            "loss": 0.20908033847808838,
+            "physical_peak": 0.06515365093946457,
+            "terms": [
+              0.06417626142501831,
+              0.0,
+              1.0211763765255455e-05,
+              4.4591188270715065e-06,
+              0.013395377434790134
+            ],
+            "self_active": true,
+            "self_candidates": 14929,
+            "robot_active": false,
+            "shape_frames": 8
+          },
+          {
+            "episode": "hang-release-train-03-06",
+            "start": 24,
+            "kind": "general",
+            "loss": 0.20908033847808838,
+            "physical_peak": 0.06515365093946457,
+            "terms": [
+              0.06417626142501831,
+              0.0,
+              1.0211763765255455e-05,
+              4.4591188270715065e-06,
+              0.013395377434790134
+            ],
+            "self_active": true,
+            "self_candidates": 14929,
+            "robot_active": false,
+            "shape_frames": 8
+          },
+          {
+            "episode": "hang-release-train-00-00",
+            "start": 152,
+            "kind": "general",
+            "loss": 0.45551928877830505,
+            "physical_peak": 0.3997822403907776,
+            "terms": [
+              0.3920484781265259,
+              0.0,
+              0.0,
+              0.0,
+              0.0076484233140945435
+            ],
+            "self_active": false,
+            "self_candidates": 0,
+            "robot_active": false,
+            "shape_frames": 8
+          },
+          {
+            "episode": "hang-release-train-00-00",
+            "start": 128,
+            "kind": "general",
+            "loss": 0.39182049036026,
+            "physical_peak": 0.3439512550830841,
+            "terms": [
+              0.33572497963905334,
+              0.0,
+              0.0,
+              0.0,
+              0.004565823823213577
+            ],
+            "self_active": false,
+            "self_candidates": 0,
+            "robot_active": false,
+            "shape_frames": 8
+          }
+        ],
+        "rejected": 0,
+        "seconds": 6.103173467000005,
+        "calls_per_step": 5
+      }
+    ],
+    "latest": {
+      "step": 13,
+      "stage": 1,
+      "stage_step": 13,
+      "variant": "stage-1",
+      "loss": 0.24801107123494148,
+      "stage_loss_sum": 3.5523127801716328,
+      "cumulative_loss": 3.5523127801716328,
+      "gradient_norm": 67.69287109375,
+      "self_active_fraction": 0.21153846153846154,
+      "robot_active_fraction": 0.0,
+      "horizon": 8,
+      "windows": [
+        {
+          "episode": "handoff-train-02-04",
+          "start": 72,
+          "kind": "general",
+          "loss": 0.19387760758399963,
+          "physical_peak": 0.12543436884880066,
+          "terms": [
+            0.12528395652770996,
+            0.0,
+            0.0,
+            7.92685168562457e-05,
+            0.010781534016132355
+          ],
+          "self_active": false,
+          "self_candidates": 26530,
+          "robot_active": false,
+          "shape_frames": 8
+        },
+        {
+          "episode": "hang-release-train-00-00",
+          "start": 104,
+          "kind": "general",
+          "loss": 0.3379735052585602,
+          "physical_peak": 0.29155388474464417,
+          "terms": [
+            0.28524911403656006,
+            0.0,
+            0.0,
+            0.0,
+            0.006595106795430183
+          ],
+          "self_active": false,
+          "self_candidates": 0,
+          "robot_active": false,
+          "shape_frames": 8
+        },
+        {
+          "episode": "hang-release-train-03-06",
+          "start": 24,
+          "kind": "general",
+          "loss": 0.21152670681476593,
+          "physical_peak": 0.06548469513654709,
+          "terms": [
+            0.06454658508300781,
+            0.0,
+            0.00016564142424613237,
+            2.433572808513418e-05,
+            0.013647552579641342
+          ],
+          "self_active": true,
+          "self_candidates": 14937,
+          "robot_active": false,
+          "shape_frames": 8
+        },
+        {
+          "episode": "handoff-train-02-04",
+          "start": 112,
+          "kind": "general",
+          "loss": 0.24866646528244019,
+          "physical_peak": 0.13707801699638367,
+          "terms": [
+            0.13551270961761475,
+            0.0,
+            0.0,
+            0.00040590972639620304,
+            0.009570248425006866
+          ],
+          "self_active": false,
+          "self_candidates": 26790,
+          "robot_active": false,
+          "shape_frames": 8
+        }
+      ],
+      "rejected": 0,
+      "seconds": 7.4053183989999525,
+      "calls_per_step": 5
+    }
+  },
+  "code_sha256": {
+    "scripts/train_line_v017.py": "6257a430f617c1104644d06e3ac4563134eb9f74e1f3e2ab9ebd735dfa4f227c",
+    "scripts/build_line_v017_data.py": "5a7fb4d4090b36b22e542f6300269f12940d33cb4ab82b84c046e16410a7ebba",
+    "scripts/train_line_v014c.py": "6b0926d6c398e0afa76d3e98d0ec109a9eb00fa24daec7091bfb934a5dc51eef",
+    "scripts/check_line_v017.py": "1d3d8214cb8297e8519d1be306eb91915cfc4c900f1bf2985e26afe9854d91a7",
+    "scripts/check_line_v017_windows.py": "3a74286a697db1225a89100d86a1c4e29b0f1386c7704db10cda435ac3935564",
+    "scripts/line_v017_common.py": "8f142295ced439b6f5381eedb1f0f1cb4c7710572082c3143e79ac5f3738ee4d"
+  },
+  "checkpoint_sha256": {
+    "initial.pt": "b2356aa9aa4226cd945be9d368440b5774ea924857fd077c72594dfbc771ce81"
+  }
+}

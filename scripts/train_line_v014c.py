@@ -146,7 +146,7 @@ def contact_penalty(gap, radius):
     return depth.square().sum() / (depth.detach() > 0).sum().clamp_min(1)
 
 
-def cloth_contact_terms(solver, state, current, proposal):
+def cloth_contact_terms(solver, state, current, proposal, metrics=None):
     pairs = state.collision_snapshot.contacts
     model = solver.model
     points, normals, anchors = [], [], []
@@ -189,15 +189,22 @@ def cloth_contact_terms(solver, state, current, proposal):
             normals.append(relative[close] / d[close, None])
             anchors.append(proposal[second[close, 0]].lerp(proposal[second[close, 1]], t[close, None]))
     if not points:
+        if metrics is not None:
+            metrics.append({"candidates": int(pairs.vertex_ids.numel() + pairs.edge_a.numel()), "active": 0})
         return proposal.new_zeros(())
     gaps = ((torch.cat(points) - torch.cat(anchors)) * torch.cat(normals)).sum(-1)
+    if metrics is not None:
+        metrics.append({"candidates": int(pairs.vertex_ids.numel() + pairs.edge_a.numel()),
+                        "active": int((gaps.detach() < .0015).sum())})
     return contact_penalty(gaps, .0015)
 
 
 def differentiable_window(episode, model, start, horizon, with_contacts, perturbation=None, *, diagnostics=None,
                           path_objective=None, path_weight=0., free_flight_weight=0., free_flight_frames=None,
                           targets=None, position_weight=0., roll_in_steps=32, contact_weights=(.20, .12),
-                          robot_proposal_weight=0., target_valid=None):
+                          robot_proposal_weight=0., target_valid=None, self_proposal_weight=0.,
+                          mask_inactive_contacts=False, contact_metrics=None, self_contact_objectives=None,
+                          isolate_contact_queries=False):
     from nedo.state import History, State
     from nedo_compact import lift_step_scale
     from math import log
@@ -239,6 +246,7 @@ def differentiable_window(episode, model, start, horizon, with_contacts, perturb
         path = [pos, candidate] if path_objective is not None and frame in path_objective else None
         energy = candidate.new_zeros(())
         proposal_contact = candidate.new_zeros(())
+        self_proposal = candidate.new_zeros(())
         free = (~fixed).clone()
         gradient = None
         for iteration in range(LEARNED_REFINEMENTS):
@@ -255,8 +263,14 @@ def differentiable_window(episode, model, start, horizon, with_contacts, perturb
                 step, proposal = lift_step_scale(step, proposal, minimum_scale)
             scale = proposal.log_scale.clamp_max(solver.max_log_scale)
             trial = solver.constrain(candidate + step[0] * (scale - proposal.log_scale).exp()[0], command)
+            if self_proposal_weight:
+                self_proposal = self_proposal + cloth_contact_terms(solver, state, pos, trial, contact_metrics)
             if robot_proposal_weight and solver.body_query is not None:
                 with torch.no_grad():
+                    if isolate_contact_queries:
+                        # MovingBodyContact reuses its plane buffers. Loss-only queries
+                        # must not change the physical contact used by this solver step.
+                        state.body_contact = state.body_contact.clone()
                     contact = solver.body_query.query(trial.detach(), command.body_next, command.body_current, refit=False)
                     normals = contact.collision_normals[free].clone()
                     anchors = contact.collision_points[free].clone()
@@ -282,6 +296,7 @@ def differentiable_window(episode, model, start, horizon, with_contacts, perturb
         physical = energy / LEARNED_REFINEMENTS + (value.detach() / len(pos)).clamp_min(0.) * 1000.
         term = physical
         term = term + robot_proposal_weight * proposal_contact / LEARNED_REFINEMENTS
+        term = term + self_proposal_weight * self_proposal / LEARNED_REFINEMENTS
         if with_contacts:
             end = None
             robot = candidate.new_zeros(())
@@ -292,9 +307,14 @@ def differentiable_window(episode, model, start, horizon, with_contacts, perturb
                                                     end.collision_displacement[free].clone())
                 full = ((candidate[free, None] - anchor) * normal).sum(-1)
                 halfway = ((.5 * (candidate[free, None] + pos[free, None]) - anchor + .5 * displacement) * normal).sum(-1)
-                robot = contact_penalty(torch.minimum(full, halfway), .0016)
-            direct = cloth_contact_terms(solver, state, pos, candidate)
+                gap = torch.minimum(full, halfway)
+                if mask_inactive_contacts:
+                    gap = gap[normal.square().sum(-1) > .5]
+                robot = contact_penalty(gap, .0016)
+            direct = cloth_contact_terms(solver, state, pos, candidate, contact_metrics)
             mid = cloth_contact_terms(solver, state, pos, .5 * (pos + candidate))
+            if self_contact_objectives is not None:
+                self_contact_objectives.append(direct + mid + self_proposal / LEARNED_REFINEMENTS)
             lengths = (candidate[edges[:, 1]] - candidate[edges[:, 0]]).norm(dim=-1)
             strain = ((lengths / rest_lengths.clamp_min(.001) - 1.07).relu()).topk(max(1, len(edges) // 50)).values
             # A local acceleration penalty leaves physical low-frequency swing in the trajectory.

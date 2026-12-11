@@ -81,7 +81,7 @@ def load_pool(args, rows, model, folder, block):
     return pool
 
 
-def evaluate(args, key, checkpoint, rows, repeats=5):
+def evaluate(args, key, checkpoint, rows, repeats=5, progress=None):
     folder = args.output / "validation" / key
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / "summary.json"
@@ -98,7 +98,10 @@ def evaluate(args, key, checkpoint, rows, repeats=5):
         suffix = key.rsplit("-", 1)[-1]
         variant = key.rsplit("-", 1)[0] if suffix.isdigit() else key
         checkpoint_step = int(suffix) if suffix.isdigit() else None
-        report_status(args.output, "validation", variant, args.updates, checkpoint_step, 29142, f"5회 반복·IPC·RMSE 검사 · {name}")
+        if progress is not None:
+            progress(name)
+        else:
+            report_status(args.output, "validation", variant, args.updates, checkpoint_step, 29142, f"5회 반복·IPC·RMSE 검사 · {name}")
         inputs, robot = geometry(DATA, row)
         with np.load(args.output / "references" / f"{name}.npz") as ref:
             reference, valid = ref["positions"], ref["valid"]
