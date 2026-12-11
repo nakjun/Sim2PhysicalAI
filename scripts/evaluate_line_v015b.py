@@ -24,6 +24,7 @@ from train_nedo_startup import capture_rollout
 
 
 RUN = OUTPUT.with_name("line-v015b")
+NATIVE_EVALUATION = OUTPUT.with_name("line-v016b-native-evaluation")
 REFERENCE_ITERATIONS = 32
 CHECK_ITERATIONS = 16
 SUBSTEPS = 2
@@ -149,6 +150,35 @@ def prepare_case(args, row, evaluation, split):
             "vbd_audit": inspect_trajectory(reference, inputs, robot), "methods": {}}
 
 
+def prepare_native_run(args):
+    from export_line_v014b_five import export_checkpoint
+
+    source = args.native_run
+    metadata = json.loads((source / "checkpoint-status.json").read_text(encoding="utf-8"))
+    if metadata["step"] < 500000:
+        raise ValueError("Native LiNE training must reach 500,000 steps before candidate selection")
+    robot_manifest = (source / "robot-data.json").read_bytes()
+    controls = (args.data / "dataset.json").read_bytes()
+    rows = json.loads(controls)["episodes"]
+    selection, _ = validation_split(rows)
+    steps = (200000, 350000, 500000)
+    args.run.mkdir(parents=True, exist_ok=True)
+    config = {"version": "v0.16B", "parameters": 29142, "updates": [200000, 150000, 150000],
+              "dataset_sha256": sha256(controls).hexdigest(),
+              "robot_training_manifest_sha256": sha256(robot_manifest).hexdigest(),
+              "selection_episodes": [row["name"] for row in selection], "teacher_checkpoints": 0,
+              "teacher_position_targets": 0, "calls_per_step": LEARNED_REFINEMENTS, "dat": False}
+    path = args.run / "config.json"
+    if path.is_file() and json.loads(path.read_text(encoding="utf-8")) != config:
+        raise ValueError("The output contains a different native evaluation")
+    atomic_json(path, config)
+    for step in steps:
+        weights = source / f"weights_{step:06d}.pt"
+        candidate = args.run / f"stage-{step:04d}.pt"
+        if not candidate.is_file():
+            export_checkpoint(weights, candidate, step)
+
+
 def evaluate(args):
     config = json.loads((args.run / "config.json").read_text(encoding="utf-8"))
     version = config["version"]
@@ -192,7 +222,7 @@ def evaluate(args):
 
         baseline_path = BASE
     before = load_optimizer(baseline_path)
-    parameters = 30294 if joint else 29142
+    parameters = config.get("parameters", 30294 if joint else 29142)
     variant = "scratch-robot" if version == "v0.16B" else "joint" if joint else "scratch"
 
     def status(phase, activity):
@@ -250,6 +280,9 @@ def evaluate(args):
                         for split in ("selection", "confirmation")}
     report["quality_complete"] = True
     atomic_json(path, report)
+    if args.quality_only:
+        status("validation", "독립 품질 계측 완료 · 단독 GPU 지연시간 계측 대기")
+        return
     def training_is_active():
         for folder in ("line-v016", "line-v016b"):
             other_run = RUN.with_name(folder)
@@ -282,12 +315,18 @@ def evaluate(args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--run", type=Path, default=RUN)
+    parser.add_argument("--run", type=Path)
     parser.add_argument("--data", type=Path, default=DATA)
+    parser.add_argument("--quality-only", action="store_true", help="Skip GPU timing while training is running")
+    parser.add_argument("--native-run", type=Path, help="Select among 200k, 350k and 500k native LiNE checkpoints")
     args = parser.parse_args()
     torch.set_num_threads(1)
     torch.set_float32_matmul_precision("high")
     ipc.set_logger_level(ipc.LoggerLevel.error)
+    if args.run is None:
+        args.run = NATIVE_EVALUATION if args.native_run else RUN
+    if args.native_run:
+        prepare_native_run(args)
     evaluate(args)
 
 

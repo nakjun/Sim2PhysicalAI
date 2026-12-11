@@ -55,10 +55,11 @@ function officialProgress(data) {
   const backup = data.backup == null ? "" : ` · 이전 저장본 ${n.format(data.backup)}스텝`;
   const batch = data.latest?.accepted == null ? "" : ` · 최근 유효 학습 샘플 ${data.latest.accepted}/${data.batch_size}`;
   const scale = data.latest?.contact_scale == null ? "" : ` · 접촉 강성 배율 ${fmt(data.latest.contact_scale, 3)}`;
-  const displayedLoss = data.variant ? data.latest?.average_loss : data.latest?.loss;
+  const displayedLoss = data.variant || data.logged_average ? data.latest?.average_loss : data.latest?.loss;
   const loss = displayedLoss == null ? "—" : compactNumber.format(displayedLoss);
   const node = make("div", undefined, "stage official-stage");
-  node.append(top, progress, make("small", `${data.variant ? "전체 평균 손실" : "최근 손실"} ${loss} · ${checkpoint}${backup}${batch}${scale}`));
+  const lossLabel = data.logged_average ? "기록 평균 손실" : data.variant ? "전체 평균 손실" : "최근 손실";
+  node.append(top, progress, make("small", `${lossLabel} ${loss} · ${checkpoint}${backup}${batch}${scale}`));
   if (data.recent) {
     const recent = data.recent;
     node.append(make("small", `최근 ${recent.count}개 중앙값 ${compactNumber.format(recent.median)} · p95 ${compactNumber.format(recent.p95)} · 학습 창 제외 ${recent.rejected}개`));
@@ -168,9 +169,9 @@ function showRun(data) {
   byId("budget-label").textContent = official ? "학습 반복 / 물리 스텝" : "신경망 호출 / 물리 스텝";
   byId("budget-value").textContent = official ? "10 · 20 · 30" : "5";
   byId("budget-detail").textContent = stream ? "무증류 · 추론 5회 · DAT 0회" : "NeDO 10회 · Student DAT 0회";
-  byId("data-label").textContent = official ? "학습 의복" : "학습 데이터";
-  byId("data-value").textContent = robot ? n.format(robot.prepared) : official ? "15" : "58";
-  byId("data-detail").textContent = robot ? `학습 ${robot.train} · 검증 ${robot.validation}` : official ? "VTO 인체 모션 55개" : "41,188프레임 · 검증 7장면";
+  byId("data-label").textContent = official?.robot_episodes ? "Panda 학습 장면" : official ? "학습 의복" : "학습 데이터";
+  byId("data-value").textContent = robot ? n.format(robot.prepared) : official?.robot_episodes ? n.format(official.robot_episodes) : official ? "15" : "58";
+  byId("data-detail").textContent = robot ? `학습 ${robot.train} · 검증 ${robot.validation}` : official?.robot_episodes ? "기존 의복 15종 · VTO 모션 55개" : official ? "VTO 인체 모션 55개" : "41,188프레임 · 검증 7장면";
   const parameters = robot?.parameters ?? 29142;
   byId("parameter-value").textContent = n.format(parameters);
   byId("parameter-detail").textContent = `NeDO 113,574개 대비 ${(100 * (1 - parameters / 113574)).toFixed(1)}% 감소`;
@@ -190,12 +191,12 @@ function showRun(data) {
     }));
   }
   byId("progress-title").textContent = stream ? "학습 진행" : "학습과 검증";
-  byId("chart-title").textContent = robot ? "전체 평균 학습 손실" : official ? "최근 학습 손실" : "검증 위험 경로";
-  byId("chart-context").textContent = robot ? "실행 시작부터의 평균 · 최근 80개 기록 · 선형 눈금" : official ? "최근 80개 기록 · 부호 로그 눈금" : "낮을수록 좋음 · IPC 0 mm";
+  byId("chart-title").textContent = robot ? "전체 평균 학습 손실" : official?.logged_average ? "기록 평균 학습 손실" : official ? "최근 학습 손실" : "검증 위험 경로";
+  byId("chart-context").textContent = robot ? "실행 시작부터의 평균 · 최근 80개 기록 · 선형 눈금" : official?.logged_average ? "100회마다 기록한 손실의 누적 평균" : official ? "최근 80개 기록 · 부호 로그 눈금" : "낮을수록 좋음 · IPC 0 mm";
   byId("log").replaceChildren(...data.log.map(line => make("li", line)));
   if (official) {
     byId("stages").replaceChildren(officialProgress(official));
-    plotLoss(official.points);
+    plotLoss(official.points, official.logged_average);
     return;
   }
   if (robot) {

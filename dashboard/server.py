@@ -37,7 +37,9 @@ SCRATCH_VERSION = "v0.15A"
 SCRATCH_RUN = ROOT / "outputs" / "line-v015a"
 EXTENDED_VERSION = "v0.15B"
 JOINT_VERSION = "v0.16"
-ROBOT_SCRATCH_VERSION = "v0.16B"
+ROBOT_SCRATCH_VERSION = "v0.16B-pilot"
+NATIVE_ROBOT_VERSION = "v0.16B"
+NATIVE_ROBOT_EVALUATION = ROOT / "outputs" / "line-v016b-native-evaluation"
 LOCAL_TRAINING = {ROBOT_SCRATCH_VERSION: ROOT / "outputs" / "line-v016b", JOINT_VERSION: ROOT / "outputs" / "line-v016",
                   EXTENDED_VERSION: ROOT / "outputs" / "line-v015b", SCRATCH_VERSION: SCRATCH_RUN}
 PHYSICAL_VALIDATION_VERSIONS = (EXTENDED_VERSION, JOINT_VERSION, ROBOT_SCRATCH_VERSION)
@@ -100,10 +102,12 @@ def training_diagnostic(path):
     return None, False
 
 
-def official_state(run, runtime_log):
+def official_state(run, runtime_log, version=OFFICIAL_VERSION):
     log = run / "train.jsonl"
     points = []
-    for line in tail(log):
+    mixed = version == NATIVE_ROBOT_VERSION
+    full_window = max(256_000, log.stat().st_size + 1) if mixed and log.is_file() else 256_000
+    for line in tail(log, full_window):
         try:
             row = json.loads(line)
         except ValueError:
@@ -119,6 +123,13 @@ def official_state(run, runtime_log):
         loss = row.get("loss")
         points.append({"step": row["step"], "loss": loss if isinstance(loss, (int, float)) and isfinite(loss) else None,
                        "accepted": row.get("accepted"), "contact_scale": row.get("contact_scale")})
+    if mixed:
+        total_loss = observations = 0
+        for point in points:
+            if point["loss"] is not None:
+                total_loss += point["loss"]
+                observations += 1
+            point["average_loss"] = total_loss / observations if observations else None
     points = points[-80:]
     latest = points[-1] if points else None
     checkpoint = max((int(match[1]) for path in run.glob("weights_*.pt")
@@ -131,8 +142,10 @@ def official_state(run, runtime_log):
                        else (None, False))
     retrying = retrying and (now - error_time).total_seconds() < 90
     fresh = bool(updated and (now - updated).total_seconds() < 90)
+    evaluation = (read_json(NATIVE_ROBOT_EVALUATION / "status.json") or {}) if mixed else {}
     if checkpoint is not None and checkpoint >= OFFICIAL_STEPS:
-        phase = "학습 완료"
+        phase = ("학습·검증 완료" if evaluation.get("phase") == "complete" else
+                 "학습 완료 · 독립 검증 중" if evaluation else "학습 완료")
     elif error:
         phase = "학습 중단"
     elif retrying:
@@ -143,13 +156,21 @@ def official_state(run, runtime_log):
         phase = "학습 로그 갱신 대기"
     else:
         phase = "첫 학습 로그 대기"
-    activity = [f"{row['step']:,}스텝 · 손실 {row['loss']:.5g}" for row in points[-5:] if row["loss"] is not None]
-    return {"version": OFFICIAL_VERSION, "phase": phase, "time": now.isoformat(),
-            "errors": [error] if error else [], "report": f"/report?run={OFFICIAL_VERSION}", "log": activity,
+    loss_key = "average_loss" if mixed else "loss"
+    label = "기록 평균 손실" if mixed else "손실"
+    activity = [f"{row['step']:,}스텝 · {label} {row[loss_key]:.5g}" for row in points[-5:]
+                if row[loss_key] is not None]
+    robot_data = read_json(run / "robot-data.json") or {} if mixed else {}
+    if mixed and type(saved.get("robot_slots")) is int:
+        activity.insert(0, f"저장 시점의 Panda 에피소드 {saved['robot_slots']}/{saved['pool_size']}")
+    validation = (read_json(NATIVE_ROBOT_EVALUATION / "rmse-validation" / "summary.json") or {}) if mixed else {}
+    return {"version": version, "phase": phase, "time": now.isoformat(), "rmse": validation.get("cases"),
+            "errors": [error] if error else [], "report": f"/report?run={version}", "log": activity,
             "official": {"total": OFFICIAL_STEPS, "latest": latest, "checkpoint": checkpoint,
                          "backup": saved.get("backup_step"),
                          "updated": updated.isoformat() if updated else None, "fresh": fresh and not (error or retrying),
-                         "batch_size": OFFICIAL_BATCH_SIZE, "points": points}}
+                         "batch_size": OFFICIAL_BATCH_SIZE, "points": points, "logged_average": mixed,
+                         "robot_episodes": robot_data.get("training_episodes")}}
 
 
 def robot_training_state(run, version=ROBOT_VERSION):
@@ -517,13 +538,17 @@ class Handler(BaseHTTPRequestHandler):
         path = request.path
         query = parse_qs(request.query)
         run = query.get("run", [None])[0]
+        use_native_robot = bool(self.server.robot_full_run and (run == NATIVE_ROBOT_VERSION or
+                                run is None and (self.server.robot_full_run / "robot-data.json").is_file()))
         local_version = run if run in LOCAL_TRAINING else next(
-            (version for version, folder in LOCAL_TRAINING.items() if run is None and (folder / "status.json").is_file()), None)
+            (version for version, folder in LOCAL_TRAINING.items()
+             if not use_native_robot and run is None and (folder / "status.json").is_file()), None)
         use_scratch = local_version is not None
         use_robot = run == ROBOT_VERSION or run is None and ROBOT_RUN.is_dir() and not use_scratch
         use_official = bool(self.server.official_run and not (use_robot or use_scratch) and (run is None or run == OFFICIAL_VERSION))
         if path == "/api/state":
-            state = (robot_training_state(LOCAL_TRAINING[local_version], local_version) if use_scratch else
+            state = (official_state(self.server.robot_full_run, self.server.robot_full_log, NATIVE_ROBOT_VERSION)
+                     if use_native_robot else robot_training_state(LOCAL_TRAINING[local_version], local_version) if use_scratch else
                      robot_training_state(ROBOT_RUN) if use_robot else
                      official_state(self.server.official_run, self.server.official_log) if use_official else
                      dashboard_state(self.server.run))
@@ -532,7 +557,9 @@ class Handler(BaseHTTPRequestHandler):
                 available.append(ROBOT_VERSION)
             available.extend(version for version, folder in reversed(list(LOCAL_TRAINING.items()))
                              if (folder / "status.json").is_file())
-            if not (use_official or use_robot or use_scratch) and state["report"]:
+            if self.server.robot_full_run is not None:
+                available.append(NATIVE_ROBOT_VERSION)
+            if not (use_native_robot or use_official or use_robot or use_scratch) and state["report"]:
                 state["report"] = f"/report?run={self.server.run.name}"
             return self.response(200, state | {"available": available})
         if path == "/api/chat":
@@ -574,7 +601,8 @@ class Handler(BaseHTTPRequestHandler):
             robot_report = next((name for name in ("line-v0.14c-full-suite.md", "line-v0.14c-stability.md",
                                                     "line-v0.14c.md", "line-v0.14c-training-guide.md")
                                  if (ROOT / "docs" / name).is_file()), "line-v0.14c-training-guide.md")
-            filename = ("line-v0.16b.md" if local_version == ROBOT_SCRATCH_VERSION else
+            filename = ("line-v0.16b.md" if use_native_robot else
+                        "line-v0.16b-pilot.md" if local_version == ROBOT_SCRATCH_VERSION else
                         "line-v0.16.md" if local_version == JOINT_VERSION else
                         "line-v0.15b.md" if local_version == EXTENDED_VERSION else "line-v0.15a.md" if use_scratch else
                         robot_report if use_robot else "line-v0.14b.md" if use_official else
@@ -611,6 +639,8 @@ def main():
     parser.add_argument("--run", type=Path, default=DEFAULT_RUN)
     parser.add_argument("--official-run", type=Path, help="Directory containing the v0.14B train.jsonl and weights")
     parser.add_argument("--official-log", type=Path, help="Combined v0.14B stdout and stderr log")
+    parser.add_argument("--robot-full-run", type=Path, help="Native 500,000-update LiNE run with Panda control data")
+    parser.add_argument("--robot-full-log", type=Path, help="Combined log for the native Panda run")
     parser.add_argument("--thread", default=os.environ.get("CODEX_THREAD_ID"))
     args = parser.parse_args()
     thread = str(UUID(args.thread)) if args.thread else None
@@ -621,6 +651,9 @@ def main():
     server.official_run = args.official_run.resolve() if args.official_run else None
     server.official_log = ((args.official_log or server.official_run / "train.log").resolve()
                            if server.official_run else None)
+    server.robot_full_run = args.robot_full_run.resolve() if args.robot_full_run else None
+    server.robot_full_log = ((args.robot_full_log or server.robot_full_run / "train.log").resolve()
+                             if server.robot_full_run else None)
     server.hosts = {f"127.0.0.1:{args.port}", f"localhost:{args.port}"}
     server.origins = {"http://" + host for host in server.hosts}
     server.token = secrets.token_urlsafe(24)

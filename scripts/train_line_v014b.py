@@ -222,7 +222,10 @@ def save_with_backup(save, resume, step):
         previous_step = payload["step"]
         progress = path.with_name("checkpoint-status.json")
         pending = progress.with_suffix(".tmp")
-        pending.write_text(json.dumps({"step": previous_step, "backup_step": backup_step}) + "\n", encoding="utf-8")
+        pool = payload["pool"]["episodes"]
+        robot_slots = sum(record["sequence"]["garment"].startswith("panda/") for record in pool)
+        pending.write_text(json.dumps({"step": previous_step, "backup_step": backup_step, "robot_slots": robot_slots,
+                                       "pool_size": len(pool)}) + "\n", encoding="utf-8")
         pending.replace(progress)
         print(json.dumps({"event": "checkpoint", "step": previous_step, "backup_step": backup_step}), flush=True)
 
@@ -236,6 +239,11 @@ def supervise(args):
         value = getattr(args, name)
         if value is not None:
             command.extend(("--" + name.replace("_", "-"), str(value)))
+    for key in ("robot_data", "robot_starts"):
+        for path in getattr(args, key):
+            command.extend(("--" + key.replace("_", "-"), str(path)))
+    if args.robot_data:
+        command.extend(("--robot-fraction", str(args.robot_fraction)))
 
     def checkpoint_signature():
         return tuple((name, (args.output / name).stat().st_mtime_ns) for name in (CHECKPOINT, PREVIOUS_CHECKPOINT)
@@ -275,11 +283,17 @@ def main():
     parser.add_argument("--graph-buckets", type=int, help="Limit cached CUDA graphs. Zero uses NeDO's dynamic batch path")
     parser.add_argument("--checkpoint-every", type=int, default=1000)
     parser.add_argument("--max-restarts", type=int, default=2, help="CUDA OOM retries allowed without making a new save")
+    parser.add_argument("--robot-data", type=Path, action="append", default=[], help="Additional 300 Hz Panda training manifests")
+    parser.add_argument("--robot-starts", type=Path, action="append", default=[],
+                        help="Audited classical physics poses used only to initialize robot clips")
+    parser.add_argument("--robot-fraction", type=float, default=.25, help="Episode sampling probability for Panda")
     args = parser.parse_args()
     if args.graph_buckets is not None and args.graph_buckets < 0:
         parser.error("--graph-buckets must be nonnegative")
     if args.checkpoint_every < 1 or args.max_restarts < 0:
         parser.error("Checkpoint interval must be positive and retry limit nonnegative")
+    if not 0 < args.robot_fraction < 1 or args.robot_starts and not args.robot_data:
+        parser.error("Provide robot manifests and a mixed-sampling probability between zero and one")
     if args.action == "recover":
         sys.exit(supervise(args))
     upstream = args.upstream.resolve()
@@ -318,8 +332,14 @@ def main():
         print(f"Prepared {count} motions and {garments} garment caches", flush=True)
     missing, garments, motions = check_inputs(config)
     parameters = sum(p.numel() for p in LearnedOptimizer(**asdict(config.network)).parameters())
-    print(json.dumps({"version": "v0.14B", "parameters": parameters, "expected_garments": garments,
-                      "vto_motions": motions, "missing": missing}, ensure_ascii=False), flush=True)
+    robot_catalog, robot_plan = (), {}
+    if args.robot_data:
+        from line_v014_robot_data import read_catalog
+
+        robot_catalog, robot_plan = read_catalog(args.robot_data, args.robot_starts, args.robot_fraction)
+    version = "v0.16B" if robot_catalog else "v0.14B"
+    print(json.dumps({"version": version, "parameters": parameters, "expected_garments": garments,
+                      "vto_motions": motions, "missing": missing} | robot_plan, ensure_ascii=False), flush=True)
     if args.action == "train":
         if missing:
             parser.error("Training inputs are incomplete")
@@ -333,6 +353,20 @@ def main():
                 parser.error(str(error))
         elif any((args.output / name).exists() for name in (CHECKPOINT, PREVIOUS_CHECKPOINT, "train.jsonl")):
             parser.error("The output already contains a run")
+        if robot_catalog:
+            from line_v014_robot_data import install_robot_sampler
+
+            robot_manifest = args.output / "robot-data.json"
+            if args.resume:
+                if not robot_manifest.is_file() or json.loads(robot_manifest.read_text(encoding="utf-8")) != robot_plan:
+                    parser.error("Panda sampling configuration changed after training started")
+            else:
+                pending = robot_manifest.with_suffix(".tmp")
+                pending.write_text(json.dumps(robot_plan, indent=2) + "\n", encoding="utf-8")
+                pending.replace(robot_manifest)
+            install_robot_sampler(robot_catalog, args.robot_fraction)
+        elif (args.output / "robot-data.json").exists():
+            parser.error("Pass the original Panda data options when continuing mixed training")
         if args.graph_buckets is not None:
             from nedo.train import batch
             batch._MAX_STATIC_BUCKETS = args.graph_buckets
