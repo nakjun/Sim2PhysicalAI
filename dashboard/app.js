@@ -201,6 +201,26 @@ function showRun(data) {
       }
     }
     byId("refinement-trials").replaceChildren(...rows);
+    const timingRows = [];
+    for (const [trial, timing] of Object.entries(data.refinement.timings || {})) {
+      for (const [scene, methods] of Object.entries(timing.cases)) {
+        const tr = make("tr");
+        const values = [`${trial} / ${scene}`, fmt(methods.before.p95_ms, 2), fmt(methods.line.p95_ms, 2),
+          fmt(methods.nedo10.p95_ms, 2), fmt(methods.line.p95_ms / methods.nedo10.p95_ms, 3)];
+        tr.append(...values.map(value => make("td", value)));
+        timingRows.push(tr);
+      }
+    }
+    byId("refinement-timings").replaceChildren(...timingRows);
+    byId("refinement-previews").replaceChildren(...(data.refinement.previews || []).map(preview => {
+      const paragraph = make("p");
+      const link = make("a", `${preview.trial} · ${preview.case} 비교 GIF`);
+      link.href = preview.url;
+      link.target = "_blank";
+      link.rel = "noopener";
+      paragraph.append(link);
+      return paragraph;
+    }));
   }
   if (data.rmse) {
     byId("rmse-title").textContent = data.refinement ? "검증된 물리 기준 구간의 자유 정점 RMSE" : "검증 자유 정점 RMSE";

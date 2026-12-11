@@ -52,6 +52,13 @@
           <tbody id="refinement-trials"></tbody>
         </table></div>
         <p>A: 위치·속도 손실 · B: 예측 자세 접촉 질의·제안 경로 손실. RMSE는 검증된 VBD 구간, 교차는 전체 궤적입니다. 경로 수는 장면별 위험 프레임 구간 수의 합입니다.</p>
+        <h3>대표 접촉 후보의 스텝 p95</h3>
+        <div class="scroll-table"><table>
+          <thead><tr><th>후보 / 장면</th><th>v0.14C (ms)</th><th>후보 (ms)</th><th>NeDO 10회 (ms)</th><th>후보 / NeDO</th></tr></thead>
+          <tbody id="refinement-timings"></tbody>
+        </table></div>
+        <p>다른 실험 GPU 작업을 종료한 후 측정한 3회 재생 p95의 중앙값입니다.</p>
+        <div id="refinement-previews"></div>
       </section>
       <section id="rmse-results" class="panel" aria-labelledby="rmse-title" hidden>
         <div class="section-head"><h2 id="rmse-title">검증 자유 정점 RMSE</h2><div class="counts">Newton VBD 기준 · mm</div></div>

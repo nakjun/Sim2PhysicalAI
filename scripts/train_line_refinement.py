@@ -325,7 +325,10 @@ def main():
             key = f"{variant}-lr{rate:g}"
             results["trials"][key] = train(args, variant, rate, training, validation, baseline)
             atomic_json(args.output / "search.json", results)
-    report_status(args.output, "complete", "A/B", args.updates, None, 29142, "형상·로봇 접촉 개별 대조 완료 · 선정/최종 확인 결과는 search.json 참고")
+    completed_trials = {name: max(map(int, checkpoints)) for name, checkpoints in results["trials"].items()}
+    last = next(reversed(completed_trials))
+    report_status(args.output, "complete", last, completed_trials[last], completed_trials[last], 29142,
+                  f"A/B {len(completed_trials)}조건 · 총 {sum(completed_trials.values())}업데이트 검증 완료 · 새 모델 채택 전 장면별 회귀 확인")
 
 
 if __name__ == "__main__":

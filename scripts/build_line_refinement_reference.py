@@ -54,7 +54,9 @@ def main():
                   body["penetrating_frames"] + body["unsafe_frame_paths"])
         for frame in events:
             valid[max(0, frame - 1):min(len(valid), frame + 2)] = False
-        np.savez_compressed(OUTPUT / f"{name}.npz", positions=positions, coarse=coarse, valid=valid)
+        pending = OUTPUT / f"{name}.tmp.npz"
+        np.savez_compressed(pending, positions=positions, coarse=coarse, valid=valid)
+        pending.replace(OUTPUT / f"{name}.npz")
         report["cases"][name] = {"split": row["split"], "stage": row["stage"], "steps": steps,
                                   "valid_frames": int(valid.sum()), "total_frames": len(valid),
                                   "convergence_p95_mm": float(np.quantile(error, .95)),

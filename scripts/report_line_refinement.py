@@ -16,7 +16,8 @@ def main():
               "calls_per_step": 5, "parameters": 29142, "adopted": False}
     for key, name in {"reproducibility": "reproducibility.json", "runtime_checks": "runtime-check.json",
                       "configuration": "config.json", "reference": "references/manifest.json",
-                      "search": "search.json", "before_short_replay": "repro-before/summary.json"}.items():
+                      "search": "search.json", "before_short_replay": "repro-before/summary.json",
+                      "resume_check": "resume-check.json"}.items():
         path = RUN / name
         if path.is_file():
             report[key] = json.loads(path.read_text(encoding="utf-8"))
@@ -50,6 +51,11 @@ def main():
     report["training"] = trials
     report["coverage"] = {str(path.relative_to(RUN)): json.loads(path.read_text())
                           for path in RUN.glob("*-lr*/coverage-*.json")}
+    report["timings"] = {path.stem: json.loads(path.read_text()) for path in (RUN / "timings").glob("[AB]*-lr*.json")}
+    report["checkpoint_sha256"] = {str(path.relative_to(RUN)): sha256(path.read_bytes()).hexdigest()
+                                   for path in [RUN / "initial.pt", *RUN.glob("*-lr*/step-*.pt")] if path.is_file()}
+    report["reference_sha256"] = {path.name: sha256(path.read_bytes()).hexdigest()
+                                  for path in (RUN / "references").glob("*.npz") if not path.name.endswith(".tmp.npz")}
     destination = ROOT / "docs/benchmarks/line-v0.14c-refinement.json"
     destination.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     if "search" in report:
@@ -68,6 +74,21 @@ def main():
             for step, checkpoint in checkpoints.items():
                 add_rows(name, step, checkpoint["cases"])
         content += ["", "- 연장 판단은 장면별로 한다. 한 장면의 개선으로 다른 장면의 회귀를 상쇄하지 않는다."]
+        for trial, timing in report["timings"].items():
+            content += ["", f"### 스텝 p95 · {trial}", "",
+                        "- 학습·기준 생성·복원 검사·영상 생성을 종료한 뒤 60스텝 워밍업과 전체 궤적 3회 계측을 수행했다. 모델 로드·초기 커널 준비는 별도다. 표는 각 재생 p95의 중앙값이며, 재생별 수치와 전체 시간은 원자료에 있다.",
+                        "- 동일 입력·FP32 highest·Warp 1.18.0이다. NeDO는 10회 + DAT, LiNE는 5회이며 준비·접촉 질의·gradient·신경망·상태 확정 비용을 포함한다. 영상 저장과 오프라인 IPC 검사는 계측에서 제외한다.", "",
+                        "| 장면 | v0.14C 재현성 수정 (ms) | B 후보 (ms) | NeDO 10회 (ms) | B / NeDO |",
+                        "| --- | ---: | ---: | ---: | ---: |"]
+            for name, methods in timing["cases"].items():
+                scene = "매달기" if name.startswith("hang") else "인계" if name.startswith("handoff") else "연속 접기"
+                before, line, nedo = (methods[key]["p95_ms"] for key in ("before", "line", "nedo10"))
+                content.append(f"| {scene} | {before:.2f} | {line:.2f} | {nedo:.2f} | {line/nedo:.3f} |")
+            content += ["", "- 세 선정용 사각 천 장면의 속도다. 의복·최대 해상도 결과로 일반화하지 않으며, 이 표가 충돌·형상 품질 통과를 의미하지 않는다."]
+            ratios = [methods["line"]["p95_ms"] / methods["nedo10"]["p95_ms"] for methods in timing["cases"].values()]
+            slow = sum(methods["line"]["p95_ms"] > methods["before"]["p95_ms"] for methods in timing["cases"].values())
+            if ratios:
+                content += [f"- NeDO 대비 p95 감소는 **{100*(1-max(ratios)):.1f}–{100*(1-min(ratios)):.1f}%**다. 재현성 수정 v0.14C보다 느린 장면은 **{slow}/{len(ratios)}개**다."]
         doc = ROOT / "docs/line-v0.14c-refinement.md"
         text = doc.read_text(encoding="utf-8").split("<!-- refinement-results:start -->")[0].rstrip()
         doc.write_text(text + "\n\n<!-- refinement-results:start -->\n" + "\n".join(content) + "\n", encoding="utf-8")

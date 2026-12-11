@@ -4,7 +4,7 @@
 
 LiNE는 로봇이 천을 집고, 들어 올리고, 접을 때 천의 변형과 접촉을 시뮬레이션한다. 최신 검증 모델 **v0.14C**는 무증류로 학습한 경량 GNN을 물리 스텝당 **5회** 실행한다.
 
-[학습 설정](docs/line-training.md) · [통합 계측 데이터](docs/benchmarks/line-v0.14c-current.json) · [상세 릴리즈 노트](docs/releases.md) · [NeDO 원본](https://github.com/zhojyu/nedo)
+[학습 설정](docs/line-training.md) · [통합 계측 데이터](docs/benchmarks/line-v0.14c-current.json) · [재현성·후속 실험](docs/line-v0.14c-refinement.md) · [상세 릴리즈 노트](docs/releases.md) · [NeDO 원본](https://github.com/zhojyu/nedo)
 
 ## 무관통 데모
 

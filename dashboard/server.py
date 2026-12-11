@@ -336,7 +336,12 @@ def robot_training_state(run, version=ROBOT_VERSION):
         trials = {}
         for path in run.glob("*-lr*/validation.json"):
             trials[path.parent.name] = read_json(path) or {}
-        refinement = {"replays": replay, "runtime": read_json(run / "runtime-check.json"), "trials": trials}
+        previews = [{"trial": path.parent.name, "case": path.stem,
+                     "url": f"/refinement-preview?trial={path.parent.name}&case={path.stem}"}
+                    for path in sorted((run / "validation").glob("*/*.gif")) if not path.name.endswith(".tmp.gif")]
+        timings = {path.stem: read_json(path) for path in (run / "timings").glob("[AB]*-lr*.json")}
+        refinement = {"replays": replay, "runtime": read_json(run / "runtime-check.json"), "trials": trials,
+                      "previews": previews, "timings": timings, "resume": read_json(run / "resume-check.json")}
     return {"version": version, "phase": phase, "rmse": rmse, "refinement": refinement,
             "errors": [status["error"]] if status.get("error") else [], "report": f"/report?run={version}",
             "log": activity + [f"{p['step']:,} 업데이트 · 전체 평균 손실 {p['average_loss']:.5g}" for p in points[-4:]],
@@ -606,6 +611,14 @@ class Handler(BaseHTTPRequestHandler):
         if path in static:
             filename, kind = static[path]
             return self.send_body(200, (BASE / filename).read_bytes(), kind)
+        if path == "/refinement-preview":
+            trial, case = query.get("trial", [""])[0], query.get("case", [""])[0]
+            config = (read_json(REFINEMENT_RUN / "references/manifest.json") or {}).get("config", {})
+            if re.fullmatch(r"[A-Z]+-lr[0-9e.-]+-\d{4}", trial) and case in config.get("selection", []) + config.get("confirmation", []):
+                video = REFINEMENT_RUN / "validation" / trial / f"{case}.gif"
+                if video.is_file():
+                    return self.send_body(200, video.read_bytes(), "image/gif")
+            return self.response(404, {"error": "비교 GIF가 아직 준비되지 않았습니다."})
         key = path.removeprefix("/media/")
         if run in LOCAL_TRAINING and key in SCRATCH_CASES:
             folder = LOCAL_TRAINING[run] / "evaluation"
@@ -635,7 +648,7 @@ class Handler(BaseHTTPRequestHandler):
             robot_report = next((name for name in ("line-v0.14c-full-suite.md", "line-v0.14c-stability.md",
                                                     "line-v0.14c.md", "line-v0.14c-training-guide.md")
                                  if (ROOT / "docs" / name).is_file()), "line-v0.14c-training-guide.md")
-            filename = ("line-v0.14c-refinement-plan.md" if local_version == REFINEMENT_VERSION else
+            filename = ("line-v0.14c-refinement.md" if local_version == REFINEMENT_VERSION else
                         "line-v0.16b.md" if use_native_robot else
                         "line-v0.16b-pilot.md" if local_version == ROBOT_SCRATCH_VERSION else
                         "line-v0.16.md" if local_version == JOINT_VERSION else
