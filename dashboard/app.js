@@ -208,12 +208,16 @@ function showRun(data) {
   const robot = data.robot;
   const stream = robot || official;
   byId("curriculum-panel").hidden = !data.curriculum;
+  const stopped = data.curriculum?.status.phase === "superseded";
   if (data.curriculum) {
     const curriculum = data.curriculum;
     byId("curriculum-title").textContent = `${data.version} · 3단계 누적 학습`;
-    byId("curriculum-policy").textContent = curriculum.status.stage_gate_policy === "diagnostic_only"
+    const policy = curriculum.status.stage_gate_policy === "diagnostic_only"
       ? "총 4,000업데이트 · 중간 RMSE·충돌 악화는 기록하며 계속 학습 · 최종 채택은 별도 평가"
       : "단계별 검증 정책 확인 중";
+    byId("curriculum-policy").textContent = stopped
+      ? `${n.format(curriculum.status.step)}업데이트에서 중단 · 복구 체크포인트 보존`
+      : policy;
     byId("curriculum-stages").replaceChildren(...curriculum.stages.map(stage => {
       const box = make("div", undefined, "stage");
       const top = make("div", undefined, "stage-top");
@@ -263,8 +267,10 @@ function showRun(data) {
     }));
   }
   byId("version").textContent = data.version;
-  byId("phase").textContent = data.phase;
-  byId("live-dot").classList.toggle("on", !stream || stream.fresh);
+  byId("phase").textContent = stopped
+    ? `${data.curriculum.current}/3단계 · 학습 중단 · 복구 체크포인트 보존`
+    : data.phase;
+  byId("live-dot").classList.toggle("on", !stopped && (!stream || stream.fresh));
   const time = stream ? stream.updated : data.time;
   byId("live-time").textContent = time ? `${stream ? "최근 기록 " : ""}${clock.format(new Date(time))} KST` : "학습 기록 대기";
   byId("errors").hidden = data.errors.length === 0;

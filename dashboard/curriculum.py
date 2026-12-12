@@ -22,7 +22,7 @@ def curriculum_state(run, read_json, tail, version='v0.17'):
     progress = [{**item, "completed": counts.get(str(item["id"]), 0)} for item in stages]
     phases = {"preparing": "데이터·접촉 gradient 검사 중", "training": "누적 커리큘럼 학습 중",
               "validation": "고정 장면 검증 중", "complete": "학습 완료 · 채택 평가 확인",
-              "error": "학습 중단 · 복구 체크포인트 보존", "superseded": "통합 데이터 학습으로 전환 · 기존 체크포인트 보존",
+              "error": "학습 중단 · 복구 체크포인트 보존", "superseded": "학습 중단 · 복구 체크포인트 보존",
               "gate_failed": "단계 진입 기준 미달 · 검토 필요"}
     heartbeat = read_json(run / "heartbeat.json") or {}
     timestamps = [x for x in (status.get("updated"), heartbeat.get("updated")) if x]
@@ -45,7 +45,7 @@ def curriculum_state(run, read_json, tail, version='v0.17'):
                            "supervisor": read_json(run / "supervisor.json")},
             "robot": {"total": sum(item["updates"] for item in stages) or 1,
                       "latest": records[-1] if records else {"step": status.get("step", 0)},
-                      "checkpoint": status.get("checkpoint"), "updated": updated, "fresh": fresh,
+                      "checkpoint": status.get("checkpoint"), "updated": updated, "fresh": fresh and status.get("phase") != "superseded",
                       "points": records[-80:], "variant": f"stage-{stage}", "prepared": config.get("training", 0),
                       "train": config.get("training", 0), "validation": config.get("validation", 0),
                       "parameters": 29142, "recent": None, "history": False, "stage_average": True}}

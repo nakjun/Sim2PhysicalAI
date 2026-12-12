@@ -221,8 +221,14 @@ class FoldTrace:
             state.positions = self.constrain(state.positions, control)
         if state.previous_velocity is None:
             state.previous_velocity = state.velocity.clone()
-        state.inertial, _ = self.predict(state, control)
-        state.candidate = self.initial_candidate(state.positions, state.inertial, control).detach()
+        state.inertial, target = self.predict(state, control)
+        if self.config.initialization == "inertial":
+            state.candidate = self.initial_candidate(state.positions, state.inertial, control).detach()
+        else:
+            # predict() already sets the pins. Only the first iterate carries the seed.
+            if self.inertial_blend != 1. or getattr(self.network, "gravity_seed", False):
+                raise ValueError("Explicit prediction requires full inertia and no extra gravity seed")
+            state.candidate = target.detach()
         if self.body_query is not None:
             query_at = state.positions if self.robot_contact_response == "committed" else state.candidate
             state.body_contact = self.body_query.query(query_at, control.body_next, control.body_current)

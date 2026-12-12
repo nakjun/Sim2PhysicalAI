@@ -1,5 +1,6 @@
 """Reproduce the selected LiNE weights on the three reserved robot sequences."""
 import argparse
+from dataclasses import replace
 import json
 import os
 from pathlib import Path
@@ -11,6 +12,8 @@ from line_validation_assets import file_digest
 from line_v017_common import DATA, PRIOR, ROOT, atomic
 
 OUT = ROOT / "outputs/line-v014c-confirmation"
+COMPARISON = ROOT / "outputs/line-v014c-initialization"
+MODES = {"A": "inertial", "B": "gravity", "C": "adaptive"}
 STABLE = ROOT / "outputs/line-v014c/stability"
 WEIGHTS = PRIOR / "initial.pt"
 
@@ -58,7 +61,13 @@ def select():
             "selection_columns": ["audited_rmse_mm", "self_paths", "robot_paths"], "candidates": candidates}
 
 
-def replay():
+def set_initialization(sim, mode):
+    solver = sim.solver
+    assert solver.inertial_blend == 1 and not getattr(solver.network, "gravity_seed", False)
+    solver.config = replace(solver.config, initialization=mode)
+
+
+def replay(mode="inertial", out=OUT):
     import torch
     from nedo_compact import load_optimizer
     from train_line_v014c import load_episode
@@ -69,39 +78,42 @@ def replay():
     selection = select()
     model = load_optimizer(WEIGHTS)
     selection["parameters"] = sum(p.numel() for p in model.parameters())
-    atomic(OUT / "selection.json", selection)
+    atomic(out / "selection.json", selection)
     for row in inputs():
         name = row["name"]
         print("Replaying", name, flush=True)
         sim, _, _ = load_episode(DATA, row, model)
+        set_initialization(sim, mode)
         poses = capture_rollout(sim, model, 5, capture_update=True)
         sim, _, _ = load_episode(DATA, row, model)
+        set_initialization(sim, mode)
         _, (repeat, records) = sim.run(model, trace=True, capture_update=True)
         assert np.array_equal(poses, repeat) and np.isfinite(poses).all()
         assert [(int(r[0]), int(r[1])) for r in records] == [
             (f, i) for f in range(1, len(poses)) for i in range(-1, 5)]
-        np.savez(OUT / f"{name}.npz", positions=poses,
+        np.savez(out / f"{name}.npz", positions=poses,
                  starts=np.stack([r[2] for r in records]), ends=np.stack([r[5] for r in records]))
-        atomic(OUT / f"{name}-source.json", {"episode": file_digest(DATA / row["episode"]),
+        atomic(out / f"{name}-source.json", {"episode": file_digest(DATA / row["episode"]),
                "colliders": file_digest(DATA / row["colliders"]), "checkpoint": file_digest(WEIGHTS),
-               "rollout": file_digest(OUT / f"{name}.npz"), "repeat_max_mm": 0.,
+               "rollout": file_digest(out / f"{name}.npz"), "repeat_max_mm": 0., "initialization": mode,
                "frames": len(poses), "model_calls_per_step": 5, "dat": False})
         print(name, poses.shape, "exact repeat", flush=True)
 
 
-def audit():
+def audit(mode="inertial", out=OUT):
     from evaluate_line_v015b import geometry, audit_reference, audit_robot_contact, audit_solver_updates, ipc
     ipc.set_logger_level(ipc.LoggerLevel.error)
     results = {}
     for row in inputs():
         name = row["name"]
-        source = read(OUT / f"{name}-source.json")
+        source = read(out / f"{name}-source.json")
+        assert source.get("initialization", "inertial") == mode
         assert source["checkpoint"] == file_digest(WEIGHTS)
-        assert source["rollout"] == file_digest(OUT / f"{name}.npz")
+        assert source["rollout"] == file_digest(out / f"{name}.npz")
         for k in ("episode", "colliders"):
             assert source[k] == file_digest(DATA / row[k])
         cloth, robot = geometry(DATA, row)
-        with np.load(OUT / f"{name}.npz") as data:
+        with np.load(out / f"{name}.npz") as data:
             pos, starts, ends = data["positions"], data["starts"], data["ends"]
         args = cloth["rest"], cloth["faces"], cloth["edges"]
         own = audit_reference(pos, *args)
@@ -122,14 +134,18 @@ def audit():
             self_paths=len(own["unsafe_committed_frame_segments"]), robot_poses=len(arm["penetrating_frames"]),
             robot_paths=len(arm["unsafe_frame_paths"]), internal_checked=len(trace),
             internal_unsafe=len(internal["unsafe_accepted_paths"]))
-        atomic(OUT / f"{name}-audit.json", {"self": own, "robot": arm, "updates": internal})
+        atomic(out / f"{name}-audit.json", {"self": own, "robot": arm, "updates": internal})
         results[name] = metrics
-        atomic(OUT / "summary.json", {"selection": read(OUT / "selection.json"), "cases": results})
+        atomic(out / "summary.json", {"selection": read(out / "selection.json"), "cases": results})
         print(name, metrics, flush=True)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=["replay", "audit"])
-    OUT.mkdir(exist_ok=True)
-    {"replay": replay, "audit": audit}[parser.parse_args().action]()
+    parser.add_argument("--variants", nargs="+", choices=MODES)
+    args = parser.parse_args()
+    for variant in args.variants or [None]:
+        mode, out = (MODES[variant], COMPARISON / variant) if variant else ("inertial", OUT)
+        print(args.action, mode, flush=True)
+        {"replay": replay, "audit": audit}[args.action](mode, out)
