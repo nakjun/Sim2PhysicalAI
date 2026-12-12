@@ -112,9 +112,10 @@ def main():
         failures+=1;restarts+=1
         publish('recovering',message=f'{step}업데이트 체크포인트에서 동일 설정으로 복구합니다.')
         log=output/f'supervisor-restart-{restarts:03d}.log'
+        profile = ['--profile','v017c'] if read(output/'config.json').get('loss_profile')=='v017c' else []
         with log.open('a') as stream:
             child=subprocess.Popen([sys.executable,'-u',str(ROOT/'scripts/train_line_v017b.py'),
-                '--output',str(output)],cwd=ROOT,stdout=stream,stderr=subprocess.STDOUT)
+                '--output',str(output),*profile],cwd=ROOT,stdout=stream,stderr=subprocess.STDOUT)
         print(f'Resuming step {step}; log={log.name}',flush=True)
         time.sleep(30)
 

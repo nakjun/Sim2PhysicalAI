@@ -46,12 +46,23 @@ def validate_checkpoint(step, stage, counts):
 
 
 def main():
-    global OUTPUT
+    global OUTPUT, VERSION, STAGES
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', type=Path, default=OUTPUT)
     parser.add_argument('--stop-after', type=int)
+    parser.add_argument('--profile', choices=('v017b', 'v017c'), default='v017b')
     args = parser.parse_args()
     OUTPUT = args.output
+    balanced = args.profile == 'v017c'
+    loss_weights = dict(previous.LOSSES)
+    learning_rates = [3e-7,1e-6,3e-7]
+    if balanced:
+        from line_balanced_loss import LOSSES, STAGES as BALANCED_STAGES
+        VERSION = 'v0.17C'
+        STAGES = BALANCED_STAGES
+        loss_weights = dict(LOSSES)
+        learning_rates = [3e-7,3e-7,1e-7]
+    OUTPUT.mkdir(parents=True, exist_ok=True)
     common.OUTPUT = previous.OUTPUT = OUTPUT
     status = common.status
     import fcntl
@@ -91,8 +102,8 @@ def main():
     config = {'version': VERSION, 'stages': STAGES, 'parameters': 29142, 'calls_per_step': 5,
         'teacher_distillation': False, 'source_sha256': digest(PRIOR/'initial.pt'),
         'data_sha256': digest(OUTPUT/'data/manifest.json'), 'seed': 17017, 'accumulate': 4,
-        'learning_rates': [3e-7,1e-6,3e-7], 'weight_decay': 1e-6, 'gradient_clip': .5,
-        'losses': previous.LOSSES, 'validation_interval': 250, 'training': len(rows), 'validation': 6,
+        'learning_rates': learning_rates, 'weight_decay': 1e-6, 'gradient_clip': .5,
+        'losses': loss_weights, 'validation_interval': 250, 'training': len(rows), 'validation': 6,
         'original_fraction': .5, 'original_slots_per_update': 2, 'local_slots_per_update': 2,
         'data_counts': manifest['counts'], 'public_original_resolution': True,
         'public_dt': 1/300, 'public_body_shape_range': [-3.,3.], 'activation_checkpointing': True,
@@ -101,6 +112,12 @@ def main():
         'stage_gate': 'diagnostic_only', 'robot_response': 'candidate-midpoint',
         'shape_targets': 'Audited VBD frames on local robot sources only; no NeDO labels',
         'gpu': torch.cuda.get_device_name(), 'torch': str(torch.__version__)}
+    if balanced:
+        config.update(loss_profile='v017c', supervised_local_slots=1,
+            per_window_gradient_clip=1.,
+            local_sampling='one audited-shape robot window + one stage-mixture window',
+            position_supervision='at least 25% valid frame pairs; mean over valid pairs only',
+            loss_terms=['physical','pose','motion','terminal','self','robot','stretch','acceleration'])
     config = json.loads(json.dumps(config))
     config_path = OUTPUT/'config.json'
     if config_path.is_file() and json.loads(config_path.read_text()) != config:
@@ -141,16 +158,35 @@ def main():
         validate_checkpoint(step, saved['stage'], counts)
     public = PublicEpisodes(model)
     cache = previous.EpisodeCache(model, LOCAL)
+    supervised = {}
+    if balanced:
+        # Training references only. No held-out frame influences sampling or loss.
+        for stage in STAGES:
+            eligible = []
+            h = stage['horizon']
+            for row in rows:
+                if row['kind'] != 'robot_source': continue
+                with np.load(PRIOR/'references'/f"{row['name']}.npz") as reference:
+                    valid = reference['valid']
+                starts = sorted(set(row['general']+row['self']+row['robot']))
+                starts = [start for start in starts if start+h < len(valid)
+                          and np.count_nonzero(valid[start:start+h]&valid[start+1:start+h+1]) >= max(1,h//4)]
+                if starts: eligible.append((row, starts))
+            if not eligible: raise ValueError('No audited position targets in training split')
+            supervised[stage['id']] = eligible
+        atomic(OUTPUT/'shape-sampling.json', {str(sid): {row['name']:len(starts) for row,starts in pool}
+                                              for sid,pool in supervised.items()})
     for stage in STAGES:
         sid=stage['id'];key=str(sid);horizon=stage['horizon']
         for group in optimizer.param_groups: group['lr']=config['learning_rates'][sid-1]
         for local in range(counts['stages'].get(key,0)+1,stage['updates']+1):
             begin=perf_counter();step+=1;optimizer.zero_grad(set_to_none=True)
-            status(phase='training',stage=sid,stage_step=local-1,step=step-1,
+            accumulated = [torch.zeros_like(p) for p in model.parameters()] if balanced else None
+            status(phase='training',error=None,stage=sid,stage_step=local-1,step=step-1,
                    message=f'원본 NeDO 50% + 자체 생성 50% · {horizon}스텝 · 5회 호출')
             accepted=[];rejected=[]
             for slot in range(4):
-                kind='public' if slot<2 else str(rng.choice(previous.KINDS,p=stage['mix']))
+                kind='public' if slot<2 else ('shape' if balanced and slot==2 else str(rng.choice(previous.KINDS,p=stage['mix'])))
                 for attempt in range(8):
                     meta={};targets=target_valid=None
                     if kind=='public':
@@ -160,18 +196,24 @@ def main():
                         name='original/'+meta['garment']+'/'+meta['motion'];frame=0
                     else:
                         actual_horizon=horizon
-                        candidates=(joint if rng.random()<.5 else robot) if kind=='robot' else pools[kind]
-                        row=candidates[int(rng.integers(len(candidates)))];name=row['name']
-                        episode,targets,target_valid=cache.get(row);frame=int(rng.choice(row[kind]))
-                    terms=[];metrics=[];calls=[]
+                        if kind=='shape':
+                            pool=supervised[sid]
+                            row,starts=pool[(local-1+attempt)%len(pool)]
+                        else:
+                            candidates=(joint if rng.random()<.5 else robot) if kind=='robot' else pools[kind]
+                            row=candidates[int(rng.integers(len(candidates)))];starts=row[kind]
+                        name=row['name']
+                        episode,targets,target_valid=cache.get(row);frame=int(rng.choice(starts))
+                    terms=[];metrics=[];calls=[];objectives=[]
                     hook=model.register_forward_hook(lambda *_:calls.append(torch.is_grad_enabled()))
-                    weights=dict(previous.LOSSES)
-                    weights['self_proposal_weight']*=min(1.,local/50) if sid==2 else 1.
-                    weights['robot_proposal_weight']*=min(1.,local/100) if sid==3 else 0.
+                    weights=dict(loss_weights)
+                    if not balanced:
+                        weights['self_proposal_weight']*=min(1.,local/50) if sid==2 else 1.
+                        weights['robot_proposal_weight']*=min(1.,local/100) if sid==3 else 0.
                     try:
                         loss,_,final=differentiable_window(episode,model,frame,actual_horizon,True,
                             diagnostics=terms,contact_metrics=metrics,targets=targets,target_valid=target_valid,
-                            activation_checkpointing=True,**weights)
+                            activation_checkpointing=True,objective_metrics=objectives if balanced else None,**weights)
                     finally: hook.remove()
                     if sum(calls)!=5*actual_horizon: raise RuntimeError('Five-call forward constraint violated')
                     parts=torch.stack(terms).detach();value=float(loss.detach());peak=float(parts[:,0].max())
@@ -184,21 +226,38 @@ def main():
                     item={'episode':name,'kind':kind,'start':frame,'loss':value if np.isfinite(value) else None,
                           'physical_peak':peak if np.isfinite(peak) else None,
                           'horizon':actual_horizon,'bad_edge_fraction':bad_fraction}|meta
-                    invalid=(bad_fraction>.05 if kind=='public' else
+                    invalid=(bad_fraction>.05 if kind=='public' or balanced else
                              value>previous.RAW_LOSS_LIMIT or peak>previous.PHYSICAL_LIMIT)
                     if not np.isfinite(value) or not np.isfinite(peak) or invalid:
                         rejected.append(item)
                         if kind=='public': counts['public_rejected']+=1
                         del loss,episode,terms;gc.collect()
                         continue
-                    (loss/4).backward()
+                    window_gradient_norm = None
+                    if balanced:
+                        optimizer.zero_grad(set_to_none=True)
+                        loss.backward()
+                        window_gradient_norm = float(torch.nn.utils.clip_grad_norm_(model.parameters(),1.))
+                        if not np.isfinite(window_gradient_norm): raise RuntimeError('Nonfinite window gradient')
+                        for total,parameter in zip(accumulated,model.parameters()):
+                            if parameter.grad is not None: total.add_(parameter.grad,alpha=.25)
+                    else:
+                        (loss/4).backward()
                     accepted.append(item|{'terms':parts.mean(0).tolist(),'self_active':any(m['active'] for m in metrics),
                         'robot_active':bool((parts[:,1]>1e-8).any()),'forward_calls':sum(calls)})
+                    if balanced:
+                        accepted[-1]['gradient_norm_before_window_clip'] = window_gradient_norm
+                        accepted[-1]['objectives'] = {key: float(np.mean([m[key] for m in objectives if key in m]))
+                            for key in config['loss_terms'] if any(key in m for m in objectives)}
+                        accepted[-1]['shape_frames'] = sum(m.get('shape_frames',0) for m in objectives)
                     del loss,episode,terms
                     break
                 else:
                     atomic(OUTPUT/f'rejected-{step:06d}.json',rejected)
                     raise RuntimeError(f'No valid {kind} window; last checkpoint preserved')
+            if balanced:
+                for parameter,total in zip(model.parameters(),accumulated): parameter.grad=total
+                counts['shape_frames']=counts.get('shape_frames',0)+sum(w['shape_frames'] for w in accepted)
             norm=float(torch.nn.utils.clip_grad_norm_(model.parameters(),.5))
             if not np.isfinite(norm): raise RuntimeError('Nonfinite parameter gradient')
             optimizer.step()
@@ -223,6 +282,10 @@ def main():
                 'self_active_fraction':counts['self_active'][key]/(4*local),
                 'robot_active_fraction':counts['robot_active'][key]/(4*local),'horizon':horizon,
                 'windows':accepted,'rejected':rejected,'seconds':perf_counter()-begin,'calls_per_step':5}
+            if balanced:
+                record['objective_means'] = {name:sum(w['objectives'].get(name,0.) for w in accepted)/4
+                                             for name in config['loss_terms']}
+                record['shape_frames'] = sum(w['shape_frames'] for w in accepted)
             with log.open('a') as stream: stream.write(json.dumps(record)+'\n')
             status(phase='training',stage=sid,stage_step=local,step=step,checkpoint=step,
                 stage_completed=counts['stages'],windows=counts['windows'],physics_steps=counts['physics_steps'],
@@ -232,6 +295,8 @@ def main():
                     'public_rejected':counts['public_rejected'],
                     'local_sources':sum(not name.startswith('original/') for name in counts['episodes'])},
                 message=f'Stage {sid} {local}/{stage["updates"]} · 평균 loss {sums[key]/local:.6g} · 원본/자체 각 50%')
+            if balanced:
+                status(objective_means=record['objective_means'], shape_frames=record['shape_frames'])
             print(json.dumps({k:v for k,v in record.items() if k not in ('windows','rejected')}),flush=True)
             if step%50==0 or local==stage['updates']:
                 save_pt(OUTPUT/f'step-{step:06d}.pt',base|{'network':model.state_dict(),'training_steps':step,'stage':sid})
@@ -240,6 +305,8 @@ def main():
                 validate_checkpoint(step,sid,counts)
             if args.stop_after and step>=args.stop_after:
                 status(phase='preparing',message=f'{step}업데이트 복구 검사 지점 · 체크포인트 보존');return
+            if (OUTPUT/'training-stop').exists():
+                status(phase='superseded',message='중단 표식 확인 · 업데이트 경계에서 복구 저장 완료');return
     status(phase='complete',message='통합 3단계 학습 완료 · 최종 채택은 별도 평가')
 
 

@@ -146,7 +146,7 @@ def contact_penalty(gap, radius):
     return depth.square().sum() / (depth.detach() > 0).sum().clamp_min(1)
 
 
-def cloth_contact_terms(solver, state, current, proposal, metrics=None):
+def cloth_contact_terms(solver, state, current, proposal, metrics=None, *, penalty=contact_penalty):
     pairs = state.collision_snapshot.contacts
     model = solver.model
     points, normals, anchors = [], [], []
@@ -196,7 +196,7 @@ def cloth_contact_terms(solver, state, current, proposal, metrics=None):
     if metrics is not None:
         metrics.append({"candidates": int(pairs.vertex_ids.numel() + pairs.edge_a.numel()),
                         "active": int((gaps.detach() < .0015).sum())})
-    return contact_penalty(gaps, .0015)
+    return penalty(gaps, .0015)
 
 
 def differentiable_window(episode, model, start, horizon, with_contacts, perturbation=None, *, diagnostics=None,
@@ -204,10 +204,17 @@ def differentiable_window(episode, model, start, horizon, with_contacts, perturb
                           targets=None, position_weight=0., roll_in_steps=32, contact_weights=(.20, .12),
                           robot_proposal_weight=0., target_valid=None, self_proposal_weight=0.,
                           mask_inactive_contacts=False, contact_metrics=None, self_contact_objectives=None,
-                          isolate_contact_queries=False, activation_checkpointing=False):
+                          isolate_contact_queries=False, activation_checkpointing=False,
+                          balanced_objective=None, objective_metrics=None):
     from nedo.state import History, State
     from nedo_compact import lift_step_scale
     from math import log
+
+    penalty = contact_penalty
+    if balanced_objective is not None:
+        from line_balanced_loss import contact_objective, trajectory_objectives
+        penalty = lambda gap, radius: contact_objective(gap, radius, balanced_objective)
+    shape_terms = []
 
     if free_flight_weight and not with_contacts:
         raise ValueError("Free-flight loss requires the moving body contact query")
@@ -269,7 +276,7 @@ def differentiable_window(episode, model, start, horizon, with_contacts, perturb
             scale = proposal.log_scale.clamp_max(solver.max_log_scale)
             trial = solver.constrain(candidate + step[0] * (scale - proposal.log_scale).exp()[0], command)
             if self_proposal_weight:
-                self_proposal = self_proposal + cloth_contact_terms(solver, state, pos, trial, contact_metrics)
+                self_proposal = self_proposal + cloth_contact_terms(solver, state, pos, trial, contact_metrics, penalty=penalty)
             if robot_proposal_weight and solver.body_query is not None:
                 with torch.no_grad():
                     if isolate_contact_queries:
@@ -284,8 +291,11 @@ def differentiable_window(episode, model, start, horizon, with_contacts, perturb
                 # physical moving-body segment is handled by the terminal loss.
                 start_gap = ((candidate[free, None] - anchors) * normals).sum(-1)
                 final_gap = ((trial[free, None] - anchors) * normals).sum(-1)
-                depth = (.0016 - torch.minimum(start_gap, final_gap)).relu() * 1000.
-                proposal_contact = proposal_contact + (depth.square() * active).sum() / ((depth.detach() > 0) & active).sum().clamp_min(1)
+                if balanced_objective is not None:
+                    proposal_contact = proposal_contact + penalty(torch.minimum(start_gap, final_gap)[active], .0016)
+                else:
+                    depth = (.0016 - torch.minimum(start_gap, final_gap)).relu() * 1000.
+                    proposal_contact = proposal_contact + (depth.square() * active).sum() / ((depth.detach() > 0) & active).sum().clamp_min(1)
             gradient = solver.energy.gradient(trial.detach(), state.inertial, state.positions, state.body_contact,
                                               cloth_pairs=state.collision_snapshot.contacts)
             directions = gradient[free] / gradient[free].norm(dim=-1).mean().clamp_min(1e-6)
@@ -299,7 +309,8 @@ def differentiable_window(episode, model, start, horizon, with_contacts, perturb
                                                cloth_pairs=state.collision_snapshot.contacts)
         # Evaluate the accepted proposal while using the analytical energy gradient for backward.
         physical = energy / LEARNED_REFINEMENTS + (value.detach() / len(pos)).clamp_min(0.) * 1000.
-        term = physical
+        physical_weight = balanced_objective['physical_weight'] if balanced_objective is not None else 1.
+        term = physical_weight * physical
         term = term + robot_proposal_weight * proposal_contact / LEARNED_REFINEMENTS
         term = term + self_proposal_weight * self_proposal / LEARNED_REFINEMENTS
         if with_contacts:
@@ -313,11 +324,21 @@ def differentiable_window(episode, model, start, horizon, with_contacts, perturb
                 full = ((candidate[free, None] - anchor) * normal).sum(-1)
                 halfway = ((.5 * (candidate[free, None] + pos[free, None]) - anchor + .5 * displacement) * normal).sum(-1)
                 gap = torch.minimum(full, halfway)
+                if balanced_objective is not None:
+                    # Moving planes sampled over the physical time step, not
+                    # just the final pose. This is a surrogate, not exact CCD.
+                    gap = torch.stack([
+                        ((pos[free, None].lerp(candidate[free, None], t)-anchor+(1-t)*displacement)*normal).sum(-1)
+                        for t in balanced_objective['path_samples']]).amin(0)
                 if mask_inactive_contacts:
                     gap = gap[normal.square().sum(-1) > .5]
-                robot = contact_penalty(gap, .0016)
-            direct = cloth_contact_terms(solver, state, pos, candidate, contact_metrics)
-            mid = cloth_contact_terms(solver, state, pos, .5 * (pos + candidate))
+                robot = penalty(gap, .0016)
+            direct = cloth_contact_terms(solver, state, pos, candidate, contact_metrics, penalty=penalty)
+            mid = cloth_contact_terms(solver, state, pos, .5 * (pos + candidate), penalty=penalty)
+            if balanced_objective is not None:
+                sampled = [cloth_contact_terms(solver, state, pos, pos.lerp(candidate,t), penalty=penalty)
+                           for t in balanced_objective['path_samples'][:-1]]
+                mid = torch.stack(sampled).max()
             if self_contact_objectives is not None:
                 self_contact_objectives.append(direct + mid + self_proposal / LEARNED_REFINEMENTS)
             lengths = (candidate[edges[:, 1]] - candidate[edges[:, 0]]).norm(dim=-1)
@@ -326,12 +347,23 @@ def differentiable_window(episode, model, start, horizon, with_contacts, perturb
             acceleration = ((candidate - pos - dt * vel)[free] * 1000.).abs().mean()
             stretch = strain.square().mean()
             robot_weight, self_weight = contact_weights
-            term = term + robot_weight * robot + self_weight * (direct + mid) + .20 * stretch + .025 * acceleration
+            stretch_weight = balanced_objective['stretch_weight'] if balanced_objective is not None else .20
+            acceleration_weight = balanced_objective['acceleration_weight'] if balanced_objective is not None else .025
+            term = term + robot_weight * robot + self_weight * (direct + mid) + stretch_weight * stretch + acceleration_weight * acceleration
+            if objective_metrics is not None:
+                objective_metrics.append({'physical': float((physical_weight*physical).detach()),
+                    'robot': float((robot_weight*robot+robot_proposal_weight*proposal_contact/LEARNED_REFINEMENTS).detach()),
+                    'self': float((self_weight*(direct+mid)+self_proposal_weight*self_proposal/LEARNED_REFINEMENTS).detach()),
+                    'stretch': float((stretch_weight*stretch).detach()),
+                    'acceleration': float((acceleration_weight*acceleration).detach())})
             if diagnostics is not None:
                 diagnostics.append(torch.stack((physical, robot, direct + mid, stretch, acceleration)).detach())
         if path is not None:
             term = term + path_weight * path_objective[frame](path)
         if targets is not None and (target_valid is None or bool(target_valid[frame - 1:frame + 1].all())):
+            if balanced_objective is not None:
+                pose, motion = trajectory_objectives(candidate, pos, targets[frame], targets[frame-1], free, balanced_objective)
+                shape_terms.append((pose, motion))
             target_delta = targets[frame] - targets[frame - 1]
             error = (candidate - targets[frame])[free] * 1000.
             motion_error = ((candidate - pos - target_delta)[free]) * 1000.
@@ -361,7 +393,19 @@ def differentiable_window(episode, model, start, horizon, with_contacts, perturb
         losses.append(physical.detach())
         vel = (candidate - pos) / dt
         pos = candidate
-    return torch.stack(terms).mean(), torch.stack(losses).mean(), pos
+    total = torch.stack(terms).mean()
+    if balanced_objective is not None and shape_terms:
+        shape = torch.stack([torch.stack(row) for row in shape_terms])
+        # Normalize by valid supervised frames, not by the whole window.
+        # Invalid reference frames never enter either value or gradient.
+        pose = balanced_objective['pose_weight']*shape[:,0].mean()
+        motion = balanced_objective['motion_weight']*shape[:,1].mean()
+        terminal = balanced_objective['terminal_weight']*shape[-1,0]
+        total = total + pose + motion + terminal
+        if objective_metrics is not None:
+            objective_metrics.append({'pose':float(pose.detach()),'motion':float(motion.detach()),
+                                      'terminal':float(terminal.detach()),'shape_frames':len(shape_terms)})
+    return total, torch.stack(losses).mean(), pos
 
 
 def terminal_consistency(predicted, baseline, free):

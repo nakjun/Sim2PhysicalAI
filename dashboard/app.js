@@ -204,7 +204,6 @@ function showValidation(data) {
 
 function showRun(data) {
   showValidation(data);
-  byId("results").hidden = Boolean(data.curriculum);
   const official = data.official;
   const robot = data.robot;
   const stream = robot || official;
@@ -220,7 +219,8 @@ function showRun(data) {
       const top = make("div", undefined, "stage-top");
       top.append(make("strong", `${stage.id}. ${stage.name}`), make("span", `${n.format(stage.completed)} / ${n.format(stage.updates)}`));
       const bar = make("progress"); bar.max = stage.updates; bar.value = stage.completed;
-      box.append(top, bar, make("small", `전개 ${stage.horizon}스텝 · 일반/자기/외부 ${stage.mix.map(x => Math.round(x * 100)).join("/")}%`));
+      const mixLabel = curriculum.config?.supervised_local_slots ? "자체 두 번째 창 일반/자기/외부" : "일반/자기/외부";
+      box.append(top, bar, make("small", `전개 ${stage.horizon}스텝 · ${mixLabel} ${stage.mix.map(x => Math.round(x * 100)).join("/")}%`));
       return box;
     }));
     byId("curriculum-detail").textContent = curriculum.status.activity?.at(-1) || "데이터 준비 중";
@@ -230,6 +230,14 @@ function showRun(data) {
       "총 유효 학습 창": curriculum.status.windows, "총 미분 물리 스텝": curriculum.status.physics_steps,
       "실제 사용한 에피소드": curriculum.status.seen_episodes,
       "접촉 검사": curriculum.preflight?.passed ? "통과" : "진행 중"};
+    if (curriculum.config?.loss_profile === "v017c") {
+      metrics["자체 첫 번째 창"] = "유효 VBD 위치 목표 확보 · 학습 분할만 사용";
+      metrics["최근 업데이트의 유효 위치 목표 프레임"] = curriculum.status.shape_frames;
+      const labels = {physical:"물리",pose:"위치",motion:"이동",terminal:"마지막 유효 위치",self:"자기접촉",robot:"외부 접촉",stretch:"신장",acceleration:"가속도"};
+      for (const [key,value] of Object.entries(curriculum.status.objective_means || {})) {
+        metrics[`가중 loss · ${labels[key] || key}`] = value;
+      }
+    }
     if (curriculum.supervisor) {
       const phases = {watching: "완주 감시 중", recovering: "체크포인트 자동 복구 중", complete: "4,000업데이트·최종 검증 완료", needs_attention: "복구 오류 확인 필요", stopped: "자동 복구 중지"};
       metrics["완주 관리"] = phases[curriculum.supervisor.phase] || curriculum.supervisor.phase;
@@ -286,7 +294,7 @@ function showRun(data) {
   const parameters = robot?.parameters ?? 29142;
   byId("parameter-value").textContent = n.format(parameters);
   byId("parameter-detail").textContent = `NeDO 113,574개 대비 ${(100 * (1 - parameters / 113574)).toFixed(1)}% 감소`;
-  byId("results").hidden = Boolean(official);
+  byId("results").hidden = Boolean(official || data.curriculum);
   byId("rmse-results").hidden = !data.rmse;
   byId("refinement-results").hidden = !data.refinement;
   if (data.refinement) {

@@ -43,7 +43,8 @@ NATIVE_ROBOT_VERSION = "v0.16B"
 REFINEMENT_VERSION = "v0.14C-refinement"
 REFINEMENT_RUN = ROOT / "outputs" / "line-v014c-refinement"
 CURRICULUM_RUN = ROOT / "outputs" / "line-v017"
-CURRICULUM_RUNS = {"v0.17": CURRICULUM_RUN, "v0.17B": ROOT / "outputs" / "line-v017b"}
+CURRICULUM_RUNS = {"v0.17": CURRICULUM_RUN, "v0.17B": ROOT / "outputs" / "line-v017b",
+                   "v0.17C": ROOT / "outputs" / "line-v017c"}
 NATIVE_ROBOT_EVALUATION = ROOT / "outputs" / "line-v016b-native-evaluation"
 RETIRED_VERSIONS = {JOINT_VERSION, ROBOT_SCRATCH_VERSION, NATIVE_ROBOT_VERSION}
 LOCAL_TRAINING = {REFINEMENT_VERSION: REFINEMENT_RUN,
