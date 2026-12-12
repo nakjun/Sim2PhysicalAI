@@ -79,6 +79,10 @@ progress::-webkit-progress-value { background: var(--accent); }
 .chart svg polyline { fill: none; stroke: var(--accent); stroke-width: 2.25; vector-effect: non-scaling-stroke; }
 .chart svg circle { fill: var(--panel); stroke: var(--accent); stroke-width: 1.7; }
 .scroll-table { overflow: auto; }
+#validation-panel select { font: inherit; color: var(--ink); background: #fff; padding: 6px 8px; border: 1px solid var(--stroke); border-radius: 6px; }
+#validation-panel summary { cursor: pointer; padding: 12px 0 4px; }
+#validation-status { font-weight: 700; }
+.validation-note { font-size: 12px; color: var(--subtle); }
 table { width: 100%; border-collapse: collapse; margin-top: 11px; font-size: 12px; }
 td, th { padding: 9px 6px; border-bottom: 1px solid var(--stroke); text-align: right; white-space: nowrap; }
 td:first-child, th:first-child { text-align: left; padding-left: 0; }

@@ -29,11 +29,18 @@ def curriculum_state(run, read_json, tail, version='v0.17'):
     updated = max(timestamps) if timestamps else None
     fresh = bool(updated and (datetime.now(timezone.utc) - datetime.fromisoformat(updated)).total_seconds() < 180)
     validation = read_json(run / "validation-latest.json") or {}
+    history = []
+    for path in sorted((run / 'validation').glob('decision-*.json')):
+        item = read_json(path)
+        if item and item.get('cases'):
+            history.append(item)
+    baseline = read_json(run / 'validation/baseline/summary.json') or {}
     return {"version": version, "phase": f"{stage}/3단계 · {phases.get(status.get('phase'), '준비 중')}",
             "errors": [status["error"]] if status.get("error") else [], "report": f"/report?run={version}",
             "log": status.get("activity", []), "scenes": [], "rmse": None, "refinement": None,
             "curriculum": {"stages": progress, "current": stage, "status": status,
                            "preflight": read_json(run / "preflight.json"), "validation": validation,
+                           "validation_history": history, "validation_baseline": baseline.get('cases', {}),
                            "coverage": read_json(run / "data/manifest.json"), "config": config,
                            "supervisor": read_json(run / "supervisor.json")},
             "robot": {"total": sum(item["updates"] for item in stages) or 1,

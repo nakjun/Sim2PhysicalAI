@@ -143,7 +143,68 @@ function plot(stages) {
   byId("chart").replaceChildren(svg);
 }
 
+function showValidation(data) {
+  const panel = byId("validation-panel");
+  panel.hidden = !data.curriculum;
+  if (!data.curriculum) return;
+  const curriculum = data.curriculum;
+  const history = curriculum.validation_history || [];
+  const select = byId("validation-checkpoint");
+  const signature = `${data.version}:${history.map(item => item.step).join(",")}`;
+  if (select.dataset.signature !== signature) {
+    const previous = select.dataset.version === data.version ? select.value : "latest";
+    const options = [make("option", "최신 완료 평가"), ...history.slice().reverse().map(item => {
+      const option = make("option", `${n.format(item.step)} 업데이트`); option.value = String(item.step); return option;
+    })];
+    options[0].value = "latest";
+    select.replaceChildren(...options);
+    select.value = options.some(option => option.value === previous) ? previous : "latest";
+    select.dataset.signature = signature; select.dataset.version = data.version;
+  }
+  select.onchange = () => showValidation(data);
+  const result = select.value === "latest" ? curriculum.validation : history.find(item => String(item.step) === select.value);
+  const names = {"hang-release-validation-00-01": "한 점 매달기·놓기", "handoff-validation-00-01": "양팔 인계", "sequential-fold-validation-00-01": "연속 접기"};
+  const number = value => typeof value === "number" && Number.isFinite(value);
+  const pair = (old, value, decimals = 2) => `${number(old) ? fmt(old, decimals) : "—"} → ${number(value) ? fmt(value, decimals) : "—"}`;
+  const cell = (old, value, decimals = 2) => make("td", pair(old, value, decimals), number(old) && number(value) ? value > old ? "bad" : value < old ? "ok" : "" : "");
+  const cases = Object.entries(result?.cases || {});
+  const evaluating = curriculum.status.phase === "validation" ? ` · ${n.format(curriculum.status.step)}스텝 평가 진행 중` : "";
+  byId("validation-status").textContent = cases.length
+    ? `${n.format(result.step)} 업데이트 평가 · ${cases.length}장면 · ${result.adopted ? "채택" : "미채택"} · 기준 대비 회귀 ${result.regressions?.length || 0}항목${evaluating}`
+    : `완료된 평가가 없습니다. ${curriculum.config?.validation_interval || 250}업데이트마다 평가합니다.${evaluating}`;
+  byId("validation-comparison").replaceChildren(...cases.map(([name, item]) => {
+    const old = curriculum.validation_baseline?.[name] || {};
+    const delta = number(item.audited_rmse_mm) && number(old.audited_rmse_mm) && old.audited_rmse_mm > 0
+      ? (item.audited_rmse_mm / old.audited_rmse_mm - 1) * 100 : null;
+    const row = make("tr");
+    row.append(make("td", names[name] || name), cell(old.audited_rmse_mm, item.audited_rmse_mm),
+      make("td", delta === null ? "—" : `${delta > 0 ? "+" : ""}${fmt(delta, 1)}%`, delta > 0 ? "bad" : delta < 0 ? "ok" : ""),
+      cell(old.self_paths, item.self_paths, 0), cell(old.robot_paths, item.robot_paths, 0),
+      make("td", `${item.audited_frames ?? "—"} / ${item.reference_frames ?? "—"}`));
+    return row;
+  }));
+  byId("validation-details").replaceChildren(...cases.map(([name, item]) => {
+    const old = curriculum.validation_baseline?.[name] || {};
+    const repeat = (item.repeatability || []).map(value => value.max_mm).filter(number);
+    const row = make("tr");
+    row.append(make("td", names[name] || name), make("td", repeat.length ? fmt(Math.max(...repeat), 3) : "—"),
+      make("td", number(item.grasp_peak_mm) ? fmt(item.grasp_peak_mm, 3) : "—"),
+      cell(old.jitter_acceleration_rms_m_s2, item.jitter_acceleration_rms_m_s2),
+      make("td", item.final_reference_valid === true ? "유효" : item.final_reference_valid === false ? "무효 · 최종 자세 정확도 판단 제외" : "미확인"));
+    return row;
+  }));
+  byId("validation-history").replaceChildren(...history.slice().reverse().flatMap(item => Object.entries(item.cases).map(([name, values]) => {
+    const row = make("tr");
+    row.append(make("td", n.format(item.step)), make("td", names[name] || name),
+      make("td", number(values.audited_rmse_mm) ? fmt(values.audited_rmse_mm, 2) : "—"),
+      make("td", values.self_paths ?? "—"), make("td", values.robot_paths ?? "—"));
+    return row;
+  })));
+}
+
 function showRun(data) {
+  showValidation(data);
+  byId("results").hidden = Boolean(data.curriculum);
   const official = data.official;
   const robot = data.robot;
   const stream = robot || official;
@@ -192,9 +253,6 @@ function showRun(data) {
     byId("curriculum-metrics").replaceChildren(...Object.entries(metrics).map(([key, value]) => {
       const row = make("tr"); row.append(make("td", key), make("td", typeof value === "number" ? fmt(value, 5) : value ?? "—")); return row;
     }));
-    const validation = curriculum.validation;
-    byId("curriculum-validation").replaceChildren(...Object.entries(validation.cases || {}).map(([name, item]) =>
-      make("p", `${name}: 유효 RMSE ${fmt(item.audited_rmse_mm, 2)} mm · 자기 경로 ${item.self_paths} · 로봇 경로 ${item.robot_paths}`)));
   }
   byId("version").textContent = data.version;
   byId("phase").textContent = data.phase;
