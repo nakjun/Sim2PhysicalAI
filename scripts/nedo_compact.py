@@ -1,5 +1,6 @@
 """Run the native NeDO recurrence with replaceable neural optimizer weights."""
 
+from dataclasses import replace
 from math import exp, log
 import os
 from pathlib import Path
@@ -43,6 +44,9 @@ def load_optimizer(checkpoint, device="cuda"):
     minimum = float(state.get("minimum_step_m", 0.0))
     if not 0 <= minimum <= .0015:
         raise ValueError("The step floor must be within the compact solver's 1.5 mm budget")
+    network.initialization = state.get("initialization", "inertial")
+    if network.initialization not in ("inertial", "adaptive", "gravity"):
+        raise ValueError("Unsupported LiNE candidate initialization")
     network.minimum_step_m = minimum
     network.physical_iterations = state.get("physical_iterations")
     network.inertial_blend = float(state.get("inertial_blend", 0.))
@@ -398,6 +402,7 @@ class FiveUpdateCloth(IterativeCloth):
                          body_motion=body_motion, body_surface_contacts=body_surface_contacts,
                          material_overrides=material_overrides, physics_overrides=physics_overrides)
         self.solver.start_from_committed = True
+        self.solver.config = replace(self.solver.config, initialization=getattr(network, "initialization", "inertial"))
         if getattr(network, "deterministic_energy", False):
             from line_deterministic_energy import DeterministicClothEnergy
 

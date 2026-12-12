@@ -1,4 +1,4 @@
-"""Keep the fixed v0.17B run alive and verify its 4,000-update completion."""
+"""Supervise mixed-source training and verify the configured completion evidence."""
 
 import argparse
 from datetime import datetime, timezone
@@ -32,10 +32,14 @@ def training_active(output):
     return False
 
 
+def target(config):
+    return 50000 if config.get('version') == 'v0.18' else 4000
+
+
 def completion(output):
     config=read(output/'config.json');status=read(output/'status.json')
     expected=sum(stage['updates'] for stage in config['stages'])
-    if expected!=4000:raise ValueError('The authorized protocol is exactly 4,000 optimizer updates')
+    if expected!=target(config):raise ValueError('Stage lengths do not match the training profile')
     if status.get('phase')!='complete':return None
     if status.get('step')!=expected or any(status['stage_completed'].get(str(s['id']))!=s['updates'] for s in config['stages']):
         raise ValueError('Completion status does not contain all three stages')
@@ -55,8 +59,13 @@ def completion(output):
              'local_sources':sorted(expected_local-set(counts['episodes']))}
     if saved['step']!=expected or saved.get('physical_iterations')!=5 or any(missing.values()):
         raise ValueError(f'Incomplete final checkpoint/data coverage: {missing}')
-    if counts['public_accepted']!=8000 or counts['local_accepted']!=8000:
+    if counts['public_accepted']!=2*expected or counts['local_accepted']!=2*expected:
         raise ValueError('Final mixed-data sampling counts differ from the fixed 50:50 protocol')
+    if config.get('version') == 'v0.18':
+        if not saved.get('from_scratch') or saved.get('initialization') != 'adaptive' or saved.get('dat') is not False:
+            raise ValueError('Incorrect adaptive scratch checkpoint')
+        if not counts.get('flight_frames') or counts['kinds'].get('flight') != expected//4:
+            raise ValueError('Missing free-flight curriculum coverage')
     expected_cases=set(read(output/'references/manifest.json')['config']['selection'])
     if set(evaluation['cases'])!=expected_cases:
         raise ValueError('Final validation does not cover all selection scenes')
@@ -74,12 +83,14 @@ def main():
     args=parser.parse_args();output=args.output.resolve()
     lock=(output/'supervisor.lock').open('a')
     fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+    config=read(output/'config.json')
+    limit=target(config)
     record=read(output/'supervisor.json')
     failures=record.get('attempts_without_progress',0);last_step=record.get('step',-1)
     restarts=record.get('restart_count',0);child=None
     def publish(phase, **fields):
         value={'phase':phase,'step':read(output/'status.json').get('step',0),
-               'target':4000,'restart_count':restarts,'attempts_without_progress':failures,
+               'target':limit,'restart_count':restarts,'attempts_without_progress':failures,
                'updated':datetime.now(timezone.utc).isoformat(),**fields}
         write(output/'supervisor.json',value)
         return value
@@ -90,7 +101,7 @@ def main():
         status=read(output/'status.json');step=status.get('checkpoint',0)
         if step>last_step:failures=0;last_step=step
         if training_active(output):
-            publish('watching',message='기존 학습을 유지하며 4,000업데이트와 최종 검증을 확인합니다.')
+            publish('watching',message=f'기존 학습을 유지하며 {limit:,}업데이트와 최종 검증을 확인합니다.')
             time.sleep(30)
             continue
         if child is not None:
@@ -101,8 +112,8 @@ def main():
             publish('needs_attention',error=str(error));raise
         if result is not None:
             write(output/'completion.json',result)
-            publish('complete',message='4,000업데이트·3단계·최종 검증·전체 원천 사용을 확인했습니다.')
-            print('Verified 4,000-update completion',flush=True)
+            publish('complete',message=f'{limit:,}업데이트·3단계·최종 검증·전체 원천 사용을 확인했습니다.')
+            print(f'Verified {limit:,}-update completion',flush=True)
             return
         if failures>=3:
             publish('needs_attention',error='Same checkpoint failed recovery three times; inspect logs before changing data or loss')
@@ -112,7 +123,10 @@ def main():
         failures+=1;restarts+=1
         publish('recovering',message=f'{step}업데이트 체크포인트에서 동일 설정으로 복구합니다.')
         log=output/f'supervisor-restart-{restarts:03d}.log'
-        profile = ['--profile','v017c'] if read(output/'config.json').get('loss_profile')=='v017c' else []
+        name = config.get('loss_profile','v017b')
+        if name not in ('v017b','v017c','v018'):
+            raise ValueError("Unknown training profile")
+        profile = ['--profile',name]
         with log.open('a') as stream:
             child=subprocess.Popen([sys.executable,'-u',str(ROOT/'scripts/train_line_v017b.py'),
                 '--output',str(output),*profile],cwd=ROOT,stdout=stream,stderr=subprocess.STDOUT)

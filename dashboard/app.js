@@ -171,7 +171,7 @@ function showValidation(data) {
   const evaluating = curriculum.status.phase === "validation" ? ` · ${n.format(curriculum.status.step)}스텝 평가 진행 중` : "";
   byId("validation-status").textContent = cases.length
     ? `${n.format(result.step)} 업데이트 평가 · ${cases.length}장면 · ${result.adopted ? "채택" : "미채택"} · 기준 대비 회귀 ${result.regressions?.length || 0}항목${evaluating}`
-    : `완료된 평가가 없습니다. ${curriculum.config?.validation_interval || 250}업데이트마다 평가합니다.${evaluating}`;
+    : `첫 검증은 ${curriculum.config?.first_validation || 250}업데이트, 이후 ${n.format(curriculum.config?.validation_interval || 250)}업데이트마다 평가합니다.${evaluating}`;
   byId("validation-comparison").replaceChildren(...cases.map(([name, item]) => {
     const old = curriculum.validation_baseline?.[name] || {};
     const delta = number(item.audited_rmse_mm) && number(old.audited_rmse_mm) && old.audited_rmse_mm > 0
@@ -213,7 +213,7 @@ function showRun(data) {
     const curriculum = data.curriculum;
     byId("curriculum-title").textContent = `${data.version} · 3단계 누적 학습`;
     const policy = curriculum.status.stage_gate_policy === "diagnostic_only"
-      ? "총 4,000업데이트 · 중간 RMSE·충돌 악화는 기록하며 계속 학습 · 최종 채택은 별도 평가"
+      ? `총 ${n.format(robot.total)}업데이트 · 중간 회귀는 기록하고 최종 채택은 별도 평가`
       : "단계별 검증 정책 확인 중";
     byId("curriculum-policy").textContent = stopped
       ? `${n.format(curriculum.status.step)}업데이트에서 중단 · 복구 체크포인트 보존`
@@ -223,7 +223,7 @@ function showRun(data) {
       const top = make("div", undefined, "stage-top");
       top.append(make("strong", `${stage.id}. ${stage.name}`), make("span", `${n.format(stage.completed)} / ${n.format(stage.updates)}`));
       const bar = make("progress"); bar.max = stage.updates; bar.value = stage.completed;
-      const mixLabel = curriculum.config?.supervised_local_slots ? "자체 두 번째 창 일반/자기/외부" : "일반/자기/외부";
+      const mixLabel = curriculum.config?.supervised_local_slots ? "자체 두 번째 창 (낙하 25% 제외) 일반/자기/외부" : "일반/자기/외부";
       box.append(top, bar, make("small", `전개 ${stage.horizon}스텝 · ${mixLabel} ${stage.mix.map(x => Math.round(x * 100)).join("/")}%`));
       return box;
     }));
@@ -234,16 +234,21 @@ function showRun(data) {
       "총 유효 학습 창": curriculum.status.windows, "총 미분 물리 스텝": curriculum.status.physics_steps,
       "실제 사용한 에피소드": curriculum.status.seen_episodes,
       "접촉 검사": curriculum.preflight?.passed ? "통과" : "진행 중"};
-    if (curriculum.config?.loss_profile === "v017c") {
+    if (curriculum.config?.from_scratch) {
+      metrics["초기화"] = "LiNE-C · 적응형 중력 · 무작위 가중치";
+      metrics["현재 학습률"] = curriculum.status.learning_rate?.toExponential(3) ?? "—";
+      metrics["질량중심 손실 적용 누적 프레임"] = n.format(curriculum.status.flight_frames || 0);
+    }
+    if (curriculum.config?.supervised_local_slots) {
       metrics["자체 첫 번째 창"] = "유효 VBD 위치 목표 확보 · 학습 분할만 사용";
       metrics["최근 업데이트의 유효 위치 목표 프레임"] = curriculum.status.shape_frames;
-      const labels = {physical:"물리",pose:"위치",motion:"이동",terminal:"마지막 유효 위치",self:"자기접촉",robot:"외부 접촉",stretch:"신장",acceleration:"가속도"};
+      const labels = {physical:"물리",pose:"위치",motion:"이동",terminal:"마지막 유효 위치",self:"자기접촉",robot:"외부 접촉",stretch:"신장",acceleration:"가속도",flight:"자유 낙하 질량중심"};
       for (const [key,value] of Object.entries(curriculum.status.objective_means || {})) {
         metrics[`가중 loss · ${labels[key] || key}`] = value;
       }
     }
     if (curriculum.supervisor) {
-      const phases = {watching: "완주 감시 중", recovering: "체크포인트 자동 복구 중", complete: "4,000업데이트·최종 검증 완료", needs_attention: "복구 오류 확인 필요", stopped: "자동 복구 중지"};
+      const phases = {watching: "완주 감시 중", recovering: "체크포인트 자동 복구 중", complete: `${n.format(robot.total)}업데이트·최종 검증 완료`, needs_attention: "복구 오류 확인 필요", stopped: "자동 복구 중지"};
       metrics["완주 관리"] = phases[curriculum.supervisor.phase] || curriculum.supervisor.phase;
       metrics["자동 재개 횟수"] = curriculum.supervisor.restart_count || 0;
     }
@@ -294,6 +299,10 @@ function showRun(data) {
   byId("data-label").textContent = official?.robot_episodes ? "Panda 학습 장면" : official ? "학습 의복" : "학습 데이터";
   byId("data-value").textContent = robot ? n.format(robot.prepared) : official?.robot_episodes ? n.format(official.robot_episodes) : official ? "15" : "58";
   byId("data-detail").textContent = robot ? `학습 ${robot.train} · 검증 ${robot.validation}` : official?.robot_episodes ? "기존 의복 15종 · VTO 모션 55개" : official ? "VTO 인체 모션 55개" : "41,188프레임 · 검증 7장면";
+  if (data.curriculum?.config?.from_scratch) {
+    byId("data-label").textContent = "자체 학습 원천";
+    byId("data-detail").textContent = "원본 의복 15종 · 동작 55개 · 보류 6장면";
+  }
   if (robot && data.version === "v0.14C-refinement") {
     byId("data-detail").textContent = `학습 후보 ${robot.train} · 실제 사용 ${robot.seen_episodes} · 보류 ${robot.validation}`;
   }

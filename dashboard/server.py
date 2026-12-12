@@ -42,9 +42,7 @@ ROBOT_SCRATCH_VERSION = "v0.16B-pilot"
 NATIVE_ROBOT_VERSION = "v0.16B"
 REFINEMENT_VERSION = "v0.14C-refinement"
 REFINEMENT_RUN = ROOT / "outputs" / "line-v014c-refinement"
-CURRICULUM_RUN = ROOT / "outputs" / "line-v017"
-CURRICULUM_RUNS = {"v0.17": CURRICULUM_RUN, "v0.17B": ROOT / "outputs" / "line-v017b",
-                   "v0.17C": ROOT / "outputs" / "line-v017c"}
+CURRICULUM_RUNS = {"v0.18": ROOT / "outputs" / "line-v018"}
 NATIVE_ROBOT_EVALUATION = ROOT / "outputs" / "line-v016b-native-evaluation"
 RETIRED_VERSIONS = {JOINT_VERSION, ROBOT_SCRATCH_VERSION, NATIVE_ROBOT_VERSION}
 LOCAL_TRAINING = {REFINEMENT_VERSION: REFINEMENT_RUN,
@@ -577,7 +575,7 @@ class Handler(BaseHTTPRequestHandler):
         path = request.path
         query = parse_qs(request.query)
         run = query.get("run", [None])[0]
-        if run is None:
+        if run is None or run in ("v0.17", "v0.17B", "v0.17C"):
             run = next((v for v, folder in reversed(list(CURRICULUM_RUNS.items()))
                         if (folder / "status.json").is_file()), None)
         if ROBOT_RUN.is_dir() and (run is None or run in RETIRED_VERSIONS):

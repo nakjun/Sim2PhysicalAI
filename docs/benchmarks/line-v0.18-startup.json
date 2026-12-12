@@ -1,0 +1,447 @@
+{
+  "version": "v0.18",
+  "step": 86,
+  "parameters_changed": 29142,
+  "seed": 18018,
+  "data_counts": {
+    "public_garments": 15,
+    "public_motions": 55,
+    "robot_sources": 9,
+    "procedural_sources": 18
+  },
+  "data_sha256": "62d2a98e758bce5ec18969384a5e1f17c31a8b105ed92e3d50de808316892ca9",
+  "initial_sha256": "237eba3f6a19e298d02676ee6b29c761b9ff9d6066dc6472a61d85e64f6ab0dc",
+  "gpu": "NVIDIA GeForce RTX 3070 Laptop GPU",
+  "public_windows": 172,
+  "local_windows": 172,
+  "garments": 15,
+  "motions": 55,
+  "local_sources": 19,
+  "flight_frames": 44,
+  "physics_steps": 516,
+  "verified_calls": 2580,
+  "recovery": {
+    "network_equal": true,
+    "optimizer_equal": true,
+    "rng_equal": true,
+    "torch_rng_equal": true,
+    "cuda_rng_equal": true,
+    "stage_sums_equal": true,
+    "counts_equal": true,
+    "passed": true,
+    "source_step": 1,
+    "resumed_step": 2
+  },
+  "post_update_release": {
+    "steps": 8,
+    "calls": 40,
+    "loss": 0.423768013715744,
+    "gradient_norm": 54.48634338378906,
+    "physical_peak": 0.2592277526855469,
+    "peak_allocated_mb": 74.9052734375,
+    "self_active": false,
+    "max_difference_mm": 0.0,
+    "inference_calls": 40
+  },
+  "adaptive_max_displacement_mm": [
+    0.0,
+    0.0060498714447021484,
+    0.01239776611328125,
+    0.019073486328125,
+    0.025987625122070312,
+    0.0330805778503418,
+    0.04023313522338867,
+    0.04738569259643555
+  ],
+  "preflight": {
+    "passed": true,
+    "cases": {
+      "tshirt": {
+        "steps": 1,
+        "calls": 5,
+        "loss": 18.150285720825195,
+        "gradient_norm": 0.7915787100791931,
+        "physical_peak": 14.757755279541016,
+        "peak_allocated_mb": 362.95068359375,
+        "self_active": true,
+        "max_difference_mm": 0.0,
+        "inference_calls": 5,
+        "garment": "tshirt",
+        "motion": "dress_shape01_01_01",
+        "sample_seed": 1486611676,
+        "vertices": 4424,
+        "material": {
+          "density": 0.918340138191626,
+          "tri_ke": 18.410944425786326,
+          "tri_ka": 40.95936534101598,
+          "edge_ke": 0.0007591462840281924,
+          "friction": 1.4987530174517252
+        },
+        "horizon": 1
+      },
+      "dress": {
+        "steps": 1,
+        "calls": 5,
+        "loss": 135.27459716796875,
+        "gradient_norm": 0.5986726880073547,
+        "physical_peak": 125.07644653320312,
+        "peak_allocated_mb": 824.47705078125,
+        "self_active": true,
+        "garment": "dress",
+        "motion": "dress_shape01_02_04",
+        "sample_seed": 894230075,
+        "vertices": 12146,
+        "material": {
+          "density": 0.39866948336695174,
+          "tri_ke": 21.615437331628303,
+          "tri_ka": 15.761744432475812,
+          "edge_ke": 1.4536627534226852e-06,
+          "friction": 0.7414117668026581
+        },
+        "horizon": 1
+      },
+      "longsleeve": {
+        "steps": 1,
+        "calls": 5,
+        "loss": 5.77108097076416,
+        "gradient_norm": 0.42811018228530884,
+        "physical_peak": 3.2356114387512207,
+        "peak_allocated_mb": 243.1376953125,
+        "self_active": true,
+        "garment": "longsleeve",
+        "motion": "dress_shape01_02_05",
+        "sample_seed": 625803381,
+        "vertices": 4306,
+        "material": {
+          "density": 0.9239675893604046,
+          "tri_ke": 10.855201390086647,
+          "tri_ka": 38.438216354418515,
+          "edge_ke": 8.04078325896291e-05,
+          "friction": 1.2933892963916709
+        },
+        "horizon": 1
+      },
+      "pants": {
+        "steps": 1,
+        "calls": 5,
+        "loss": 26.224857330322266,
+        "gradient_norm": 1.1232692003250122,
+        "physical_peak": 12.332066535949707,
+        "peak_allocated_mb": 184.05078125,
+        "self_active": true,
+        "garment": "pants",
+        "motion": "dress_shape01_05_20",
+        "sample_seed": 204165683,
+        "vertices": 3893,
+        "material": {
+          "density": 0.914649140976622,
+          "tri_ke": 14.898893004420088,
+          "tri_ka": 11.715461649510384,
+          "edge_ke": 3.0505989679596515e-05,
+          "friction": 0.5049994180491979
+        },
+        "horizon": 1
+      },
+      "shorts": {
+        "steps": 1,
+        "calls": 5,
+        "loss": 19.265804290771484,
+        "gradient_norm": 0.7959902882575989,
+        "physical_peak": 9.186105728149414,
+        "peak_allocated_mb": 145.669921875,
+        "self_active": true,
+        "garment": "shorts",
+        "motion": "dress_shape01_07_02",
+        "sample_seed": 1398268768,
+        "vertices": 2235,
+        "material": {
+          "density": 0.6562746283694619,
+          "tri_ke": 15.330232912685911,
+          "tri_ka": 25.82096697775387,
+          "edge_ke": 0.004441585583138328,
+          "friction": 1.4257294540700571
+        },
+        "horizon": 1
+      },
+      "tank": {
+        "steps": 1,
+        "calls": 5,
+        "loss": 91.92312622070312,
+        "gradient_norm": 0.9378262162208557,
+        "physical_peak": 86.76041412353516,
+        "peak_allocated_mb": 184.60693359375,
+        "self_active": true,
+        "garment": "tank",
+        "motion": "dress_shape01_104_04",
+        "sample_seed": 1214144474,
+        "vertices": 3010,
+        "material": {
+          "density": 0.7395435301240155,
+          "tri_ke": 15.193225264479684,
+          "tri_ka": 24.122314426672425,
+          "edge_ke": 0.003653015222794746,
+          "friction": 1.1627246834451577
+        },
+        "horizon": 1
+      },
+      "tshirt_unzipped": {
+        "steps": 1,
+        "calls": 5,
+        "loss": 2.6861000061035156,
+        "gradient_norm": 0.42444807291030884,
+        "physical_peak": 0.7264159321784973,
+        "peak_allocated_mb": 262.39697265625,
+        "self_active": true,
+        "garment": "tshirt_unzipped",
+        "motion": "dress_shape01_104_11",
+        "sample_seed": 883692827,
+        "vertices": 4455,
+        "material": {
+          "density": 0.286884904859051,
+          "tri_ke": 22.410218322629426,
+          "tri_ka": 35.15359503733549,
+          "edge_ke": 0.0028552152092724318,
+          "friction": 0.3925105366742365
+        },
+        "horizon": 1
+      },
+      "ccraft/beatrice_019::bottom": {
+        "steps": 1,
+        "calls": 5,
+        "loss": 37.575401306152344,
+        "gradient_norm": 1.2353522777557373,
+        "physical_peak": 31.100759506225586,
+        "peak_allocated_mb": 789.8779296875,
+        "self_active": true,
+        "garment": "ccraft/beatrice_019::bottom",
+        "motion": "dress_shape01_104_53",
+        "sample_seed": 1210658565,
+        "vertices": 7743,
+        "material": {
+          "density": 0.1397956698580016,
+          "tri_ke": 22.94197565607141,
+          "tri_ka": 44.2773866689841,
+          "edge_ke": 0.0001931113401529993,
+          "friction": 0.6840244342396434
+        },
+        "horizon": 1
+      },
+      "ccraft/ben_004::top_tshirt": {
+        "steps": 1,
+        "calls": 5,
+        "loss": 70.6292495727539,
+        "gradient_norm": 0.8231990933418274,
+        "physical_peak": 65.08213806152344,
+        "peak_allocated_mb": 624.359375,
+        "self_active": true,
+        "garment": "ccraft/ben_004::top_tshirt",
+        "motion": "dress_shape01_104_54",
+        "sample_seed": 976191181,
+        "vertices": 6402,
+        "material": {
+          "density": 0.6642775082507274,
+          "tri_ke": 9.728178832328528,
+          "tri_ka": 17.87167451232035,
+          "edge_ke": 8.727037318705477e-05,
+          "friction": 1.2958103314231717
+        },
+        "horizon": 1
+      },
+      "ccraft/ben_004::top_coat": {
+        "steps": 1,
+        "calls": 5,
+        "loss": 0.904763400554657,
+        "gradient_norm": 0.38812652230262756,
+        "physical_peak": 0.19248341023921967,
+        "peak_allocated_mb": 524.341796875,
+        "self_active": true,
+        "garment": "ccraft/ben_004::top_coat",
+        "motion": "dress_shape01_105_05",
+        "sample_seed": 484504937,
+        "vertices": 7471,
+        "material": {
+          "density": 0.7725833008557585,
+          "tri_ke": 6.014449361380132,
+          "tri_ka": 40.51394698648673,
+          "edge_ke": 6.800178825460944e-06,
+          "friction": 1.4157393755006902
+        },
+        "horizon": 1
+      },
+      "ccraft/ben_004::scarf": {
+        "steps": 1,
+        "calls": 5,
+        "loss": 9.474588394165039,
+        "gradient_norm": 0.6248506903648376,
+        "physical_peak": 4.486587047576904,
+        "peak_allocated_mb": 111.1044921875,
+        "self_active": true,
+        "garment": "ccraft/ben_004::scarf",
+        "motion": "dress_shape01_108_11",
+        "sample_seed": 1657213774,
+        "vertices": 971,
+        "material": {
+          "density": 0.49739916782882665,
+          "tri_ke": 8.337121932523319,
+          "tri_ka": 19.850814239054998,
+          "edge_ke": 8.726723607909982e-05,
+          "friction": 0.6721653044579249
+        },
+        "horizon": 1
+      },
+      "ccraft/aaron_022::bottom_pants": {
+        "steps": 1,
+        "calls": 5,
+        "loss": 10.000775337219238,
+        "gradient_norm": 1.0028074979782104,
+        "physical_peak": 5.827620506286621,
+        "peak_allocated_mb": 212.59130859375,
+        "self_active": true,
+        "garment": "ccraft/aaron_022::bottom_pants",
+        "motion": "dress_shape01_108_12",
+        "sample_seed": 1917712397,
+        "vertices": 4715,
+        "material": {
+          "density": 0.34523638891844055,
+          "tri_ke": 14.198450751603545,
+          "tri_ka": 37.12055621870594,
+          "edge_ke": 7.746756434405889e-05,
+          "friction": 1.1467205007283805
+        },
+        "horizon": 1
+      },
+      "ccraft/aaron_022::top_blouse": {
+        "steps": 1,
+        "calls": 5,
+        "loss": 14.785501480102539,
+        "gradient_norm": 1.2021310329437256,
+        "physical_peak": 11.332200050354004,
+        "peak_allocated_mb": 282.68798828125,
+        "self_active": false,
+        "garment": "ccraft/aaron_022::top_blouse",
+        "motion": "dress_shape01_108_16",
+        "sample_seed": 907440040,
+        "vertices": 5000,
+        "material": {
+          "density": 0.3373134522470458,
+          "tri_ke": 21.421217743232592,
+          "tri_ka": 32.33657847826988,
+          "edge_ke": 4.748108997337177e-06,
+          "friction": 0.8756281864880816
+        },
+        "horizon": 1
+      },
+      "ccraft/celina_002::top_blouse": {
+        "steps": 1,
+        "calls": 5,
+        "loss": 7.904438018798828,
+        "gradient_norm": 1.1219676733016968,
+        "physical_peak": 4.629900932312012,
+        "peak_allocated_mb": 413.89501953125,
+        "self_active": true,
+        "garment": "ccraft/celina_002::top_blouse",
+        "motion": "dress_shape01_108_17",
+        "sample_seed": 10732273,
+        "vertices": 5000,
+        "material": {
+          "density": 0.8553296452008281,
+          "tri_ke": 12.73315515518007,
+          "tri_ka": 30.001945343030645,
+          "edge_ke": 0.0001856806759816163,
+          "friction": 0.3459517733846338
+        },
+        "horizon": 1
+      },
+      "ccraft/cindy_020::bottom_skirt": {
+        "steps": 1,
+        "calls": 5,
+        "loss": 131.56520080566406,
+        "gradient_norm": 0.8747102618217468,
+        "physical_peak": 27.110733032226562,
+        "peak_allocated_mb": 371.20654296875,
+        "self_active": true,
+        "garment": "ccraft/cindy_020::bottom_skirt",
+        "motion": "dress_shape01_108_18",
+        "sample_seed": 849411966,
+        "vertices": 6000,
+        "material": {
+          "density": 0.11225175401953164,
+          "tri_ke": 11.545172426440995,
+          "tri_ka": 31.709263573154924,
+          "edge_ke": 3.744174785396136e-05,
+          "friction": 1.0815703606408467
+        },
+        "horizon": 1
+      },
+      "largest-16": {
+        "steps": 16,
+        "calls": 80,
+        "loss": 62.468017578125,
+        "gradient_norm": 36.59341812133789,
+        "physical_peak": 57.4898796081543,
+        "peak_allocated_mb": 2000.95703125,
+        "self_active": true,
+        "max_difference_mm": 0.0,
+        "inference_calls": 80,
+        "garment": "dress",
+        "motion": "dress_shape01_02_04",
+        "sample_seed": 535770735,
+        "vertices": 12146,
+        "material": {
+          "density": 0.31097721590763594,
+          "tri_ke": 21.94857706844783,
+          "tri_ka": 46.67110662794847,
+          "edge_ke": 8.551933771628326e-05,
+          "friction": 1.4565841552666408
+        },
+        "horizon": 16
+      },
+      "self-fold-9-0": {
+        "steps": 8,
+        "calls": 40,
+        "loss": 14.825187683105469,
+        "gradient_norm": 14.798158645629883,
+        "physical_peak": 15.888372421264648,
+        "peak_allocated_mb": 73.3857421875,
+        "self_active": true,
+        "max_difference_mm": 0.0,
+        "inference_calls": 40
+      },
+      "joint-fold-9-0": {
+        "steps": 8,
+        "calls": 40,
+        "loss": 14.914545059204102,
+        "gradient_norm": 14.99340534210205,
+        "physical_peak": 15.918313980102539,
+        "peak_allocated_mb": 74.56201171875,
+        "self_active": true,
+        "max_difference_mm": 0.0,
+        "inference_calls": 40
+      },
+      "flight": {
+        "steps": 8,
+        "calls": 40,
+        "loss": 0.446282297372818,
+        "gradient_norm": 12.545418739318848,
+        "physical_peak": 0.25923728942871094,
+        "peak_allocated_mb": 79.04248046875,
+        "self_active": false,
+        "max_difference_mm": 0.0,
+        "inference_calls": 40
+      }
+    },
+    "unit_checks": {
+      "contact_gradient_direction": true,
+      "safe_zero_gradient": true,
+      "pinned_shape_excluded": true
+    },
+    "data_sha256": "62d2a98e758bce5ec18969384a5e1f17c31a8b105ed92e3d50de808316892ca9",
+    "initial_sha256": "237eba3f6a19e298d02676ee6b29c761b9ff9d6066dc6472a61d85e64f6ab0dc",
+    "robot_start": {
+      "name": "hang-release-train-00-00",
+      "frame": 2,
+      "max_difference_mm": 0.0
+    }
+  },
+  "note": "Implementation audit only. No held-out performance claim."
+}

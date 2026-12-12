@@ -2,6 +2,7 @@
 
 **LiNE: A Lightweight Neural Optimizer for Cloth Simulation in Robotic Manipulation**
 
+- [v0.18 적응형 중력 학습](line-v0.18.md)은 무작위 초기화에서 진행 중이다. 아래 채택된 v0.14C는 독립 평가 기준이다.
 - 현재 가중치에서 RMSE와 로봇 접촉을 개선하는 후속 실험은 [v0.14C 개선 계획](line-v0.14c-refinement-plan.md)에 정리했다.
 - 모든 후속 학습은 [NeDO 원본 + 자체 생성 데이터 정책](training-data-policy.md)을 따른다.
 - [v0.17C 위치·접촉 균형 학습](line-v0.17c.md)은 3,012업데이트에서 중단했다. v0.17은 1,220업데이트, v0.17B는 사용자 재설계 요청으로 1,614업데이트에서 보존했고, 아래 채택 모델 설정과 구분한다.

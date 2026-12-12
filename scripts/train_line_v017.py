@@ -65,7 +65,9 @@ def validation(checkpoint_path,step):
     refs=json.loads((PRIOR/'references/manifest.json').read_text())['config']
     rows=[r for r in json.loads((DATA/'dataset.json').read_text())['episodes'] if r['name'] in refs['selection']]
     args=SimpleNamespace(output=OUTPUT,updates=step)
-    cases=evaluate(args,f'v017-{step:06d}',checkpoint_path,rows,repeats=2,
+    version=json.loads((OUTPUT/'config.json').read_text()).get('version')
+    tag='v018' if version=='v0.18' else 'v017'
+    cases=evaluate(args,f'{tag}-{step:06d}',checkpoint_path,rows,repeats=2,
         progress=lambda name:status(phase='validation',message=f'고정 장면 IPC·유효 RMSE 검증 · {name}'))
     baseline=json.loads((PRIOR/'validation/baseline/summary.json').read_text())['cases']
     result={'step':step,'checkpoint_sha256':sha256(checkpoint_path.read_bytes()).hexdigest(),

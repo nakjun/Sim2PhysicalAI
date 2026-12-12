@@ -46,17 +46,28 @@ def validate_checkpoint(step, stage, counts):
 
 
 def main():
-    global OUTPUT, VERSION, STAGES
+    global OUTPUT, VERSION, STAGES, LOCAL
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', type=Path, default=OUTPUT)
     parser.add_argument('--stop-after', type=int)
-    parser.add_argument('--profile', choices=('v017b', 'v017c'), default='v017b')
+    parser.add_argument('--profile', choices=('v017b', 'v017c', 'v018'), default='v017b')
     args = parser.parse_args()
     OUTPUT = args.output
-    balanced = args.profile == 'v017c'
+    scratch = args.profile == 'v018'
+    balanced = args.profile in ('v017c', 'v018')
+    seed = 17017
     loss_weights = dict(previous.LOSSES)
     learning_rates = [3e-7,1e-6,3e-7]
-    if balanced:
+    if scratch:
+        import line_v018 as profile
+        if args.output == profile.OUTPUT or args.output == profile.OUTPUT.resolve():
+            OUTPUT = profile.OUTPUT
+        elif args.output == Path(common.ROOT/'outputs/line-v017b'):
+            raise ValueError("Specify an independent output folder for v0.18")
+        VERSION, STAGES, LOCAL, seed = profile.VERSION, profile.STAGES, profile.LOCAL, profile.SEED
+        loss_weights = profile.LOSSES
+        learning_rates = [profile.rate(i) for i in (1, 10001, 30001)]
+    elif balanced:
         from line_balanced_loss import LOSSES, STAGES as BALANCED_STAGES
         VERSION = 'v0.17C'
         STAGES = BALANCED_STAGES
@@ -78,7 +89,7 @@ def main():
     torch.set_num_threads(1)
     torch.use_deterministic_algorithms(True)
     torch.set_float32_matmul_precision('highest')
-    torch.manual_seed(17017)
+    torch.manual_seed(seed)
     from check_nedo_fold import ipc
     ipc.set_logger_level(ipc.LoggerLevel.error)
     manifest = json.loads((OUTPUT / 'data/manifest.json').read_text())
@@ -94,14 +105,19 @@ def main():
     preflight = json.loads((OUTPUT / 'preflight.json').read_text())
     if not preflight['passed']:
         raise ValueError('Mixed loader/gradient/parity checks are required')
+    if scratch:
+        profile.verify_assets(manifest)
+        if (preflight['initial_sha256'] != digest(OUTPUT/'initial.pt') or
+                preflight['data_sha256'] != digest(OUTPUT/'data/manifest.json')):
+            raise ValueError("Scratch initialization or dataset differs from the verified setup")
     rows = manifest['episodes']
     pools = {kind: [r for r in rows if r[kind] and (kind != 'self' or r['kind']=='robot_source' or not r['joint'])]
              for kind in previous.KINDS}
     robot = [r for r in pools['robot'] if r['kind']=='robot_source']
     joint = [r for r in pools['robot'] if r['joint']]
     config = {'version': VERSION, 'stages': STAGES, 'parameters': 29142, 'calls_per_step': 5,
-        'teacher_distillation': False, 'source_sha256': digest(PRIOR/'initial.pt'),
-        'data_sha256': digest(OUTPUT/'data/manifest.json'), 'seed': 17017, 'accumulate': 4,
+        'teacher_distillation': False, 'source_sha256': None if scratch else digest(PRIOR/'initial.pt'),
+        'data_sha256': digest(OUTPUT/'data/manifest.json'), 'seed': seed, 'accumulate': 4,
         'learning_rates': learning_rates, 'weight_decay': 1e-6, 'gradient_clip': .5,
         'losses': loss_weights, 'validation_interval': 250, 'training': len(rows), 'validation': 6,
         'original_fraction': .5, 'original_slots_per_update': 2, 'local_slots_per_update': 2,
@@ -118,6 +134,14 @@ def main():
             local_sampling='one audited-shape robot window + one stage-mixture window',
             position_supervision='at least 25% valid frame pairs; mean over valid pairs only',
             loss_terms=['physical','pose','motion','terminal','self','robot','stretch','acceleration'])
+    if scratch:
+        config.update(loss_profile='v018', from_scratch=True, initial_sha256=preflight['initial_sha256'],
+            initialization='adaptive', optimizer='AdamW', validation_interval=1000, first_validation=250,
+            weight_interval=250, public_horizons=[1,2,4,8,16], public_horizon_unlock_updates=None,
+            public_changes=[1,5001,10001,20001,30001], flight_every=4,
+            lr_schedule='linear 1e-5 to 1e-4 at 500 then cosine to 1e-6 at 50000',
+            local_sampling='one audited VBD start + stage mixture (every fourth release)',
+            loss_terms=config['loss_terms']+['flight'])
     config = json.loads(json.dumps(config))
     config_path = OUTPUT/'config.json'
     if config_path.is_file() and json.loads(config_path.read_text()) != config:
@@ -129,14 +153,27 @@ def main():
     atomic(OUTPUT/'validation-assets.json', references)
     (OUTPUT/'validation/baseline').mkdir(parents=True,exist_ok=True)
     copy2(PRIOR/'validation/baseline/summary.json',OUTPUT/'validation/baseline/summary.json')
-    base = torch.load(PRIOR/'initial.pt', map_location='cpu', weights_only=True) | {
-        'version': VERSION, 'robot_contact_response': 'candidate-midpoint', 'curriculum': True,
-        'mixed_original_data': True}
     initial, resume = OUTPUT/'initial.pt', OUTPUT/'resume.pt'
+    if scratch:
+        base = profile.scratch()
+        verified = torch.load(initial, map_location='cpu', weights_only=True)
+        if not all(torch.equal(verified['network'][k],v) for k,v in base['network'].items()):
+            raise ValueError("Initial weights do not match the seeded random network")
+        base['initial_sha256'] = config['initial_sha256']
+        base['data_sha256'] = config['data_sha256']
+        if resume.exists():
+            saved = torch.load(resume, map_location='cpu', weights_only=True)
+            for k in ('version','from_scratch','seed','initialization','initial_sha256','data_sha256','physical_iterations','dat'):
+                if saved.get(k) != base[k]:
+                    raise ValueError(f'Incompatible scratch recovery field: {k}')
+    else:
+        base = torch.load(PRIOR/'initial.pt', map_location='cpu', weights_only=True) | {
+            'version': VERSION, 'robot_contact_response': 'candidate-midpoint', 'curriculum': True,
+            'mixed_original_data': True}
     if not initial.is_file(): save_pt(initial, base)
     model = load_optimizer(resume if resume.is_file() else initial)
     optimizer = torch.optim.AdamW(model.parameters(), lr=3e-7, weight_decay=1e-6)
-    rng = np.random.default_rng(17017)
+    rng = np.random.default_rng(seed)
     step = 0; sums = {str(s['id']): 0. for s in STAGES}
     counts = {'windows':0,'physics_steps':0,'stages':{},'self_active':{},'robot_active':{},
         'kinds':{},'episodes':{},'garments':{},'motions':{},'public_attempts':0,'public_accepted':0,
@@ -154,10 +191,15 @@ def main():
                 if json.loads(line)['step'] <= step: valid.append(line)
             except ValueError: pass
         pending=log.with_suffix('.tmp');pending.write_text(''.join(x+'\n' for x in valid));pending.replace(log)
-    if step and step % config['validation_interval'] == 0:
+    def needs_validation(index):
+        return index > 0 and (index % config['validation_interval'] == 0 or index == config.get('first_validation'))
+
+    if step and (step % config.get('weight_interval',50)==0) and not (OUTPUT/f'step-{step:06d}.pt').exists():
+        save_pt(OUTPUT/f'step-{step:06d}.pt',base|{'network':model.state_dict(),'training_steps':step,'stage':saved['stage']})
+    if needs_validation(step):
         validate_checkpoint(step, saved['stage'], counts)
     public = PublicEpisodes(model)
-    cache = previous.EpisodeCache(model, LOCAL)
+    cache = (profile.ScratchCache if scratch else previous.EpisodeCache)(model, LOCAL)
     supervised = {}
     if balanced:
         # Training references only. No held-out frame influences sampling or loss.
@@ -181,29 +223,45 @@ def main():
         for group in optimizer.param_groups: group['lr']=config['learning_rates'][sid-1]
         for local in range(counts['stages'].get(key,0)+1,stage['updates']+1):
             begin=perf_counter();step+=1;optimizer.zero_grad(set_to_none=True)
+            if scratch:
+                for group in optimizer.param_groups:
+                    group['lr'] = profile.rate(step)
             accumulated = [torch.zeros_like(p) for p in model.parameters()] if balanced else None
             status(phase='training',error=None,stage=sid,stage_step=local-1,step=step-1,
                    message=f'원본 NeDO 50% + 자체 생성 50% · {horizon}스텝 · 5회 호출')
             accepted=[];rejected=[]
             for slot in range(4):
                 kind='public' if slot<2 else ('shape' if balanced and slot==2 else str(rng.choice(previous.KINDS,p=stage['mix'])))
+                if scratch and slot == 3 and step % config['flight_every'] == 0:
+                    kind = 'flight'
                 for attempt in range(8):
                     meta={};targets=target_valid=None
                     if kind=='public':
                         actual_horizon=min(horizon,2**min(5,(step-1)//500))
+                        if scratch:
+                            actual_horizon = 2**(sum(step>=i for i in config['public_changes'])-1)
                         episode,meta=public.sample(counts['public_attempts'],actual_horizon,rng)
                         counts['public_attempts']+=1
                         name='original/'+meta['garment']+'/'+meta['motion'];frame=0
                     else:
                         actual_horizon=horizon
-                        if kind=='shape':
+                        if kind=='flight':
+                            row=robot[(step//config['flight_every']-1+attempt)%len(robot)]
+                            starts=row['general']
+                        elif kind=='shape':
                             pool=supervised[sid]
                             row,starts=pool[(local-1+attempt)%len(pool)]
                         else:
                             candidates=(joint if rng.random()<.5 else robot) if kind=='robot' else pools[kind]
                             row=candidates[int(rng.integers(len(candidates)))];starts=row[kind]
                         name=row['name']
-                        episode,targets,target_valid=cache.get(row);frame=int(rng.choice(starts))
+                        frame=int(rng.choice(starts))
+                        if kind=='flight':
+                            meta={'release_frame':frame}
+                            episode=cache.release(row,frame,horizon)
+                            frame=0
+                        else:
+                            episode,targets,target_valid=cache.get(row)
                     terms=[];metrics=[];calls=[];objectives=[]
                     hook=model.register_forward_hook(lambda *_:calls.append(torch.is_grad_enabled()))
                     weights=dict(loss_weights)
@@ -250,6 +308,12 @@ def main():
                         accepted[-1]['objectives'] = {key: float(np.mean([m[key] for m in objectives if key in m]))
                             for key in config['loss_terms'] if any(key in m for m in objectives)}
                         accepted[-1]['shape_frames'] = sum(m.get('shape_frames',0) for m in objectives)
+                    if scratch:
+                        accepted[-1]['flight_frames'] = sum(m.get('flight_frames',0) for m in objectives)
+                        if kind == 'flight' and accepted[-1]['flight_frames'] != actual_horizon:
+                            raise RuntimeError('Free flight augmentation contains external constraints')
+                        if kind == 'shape' and accepted[-1]['shape_frames'] < max(1,horizon//4):
+                            raise RuntimeError('Missing audited VBD trajectory targets')
                     del loss,episode,terms
                     break
                 else:
@@ -273,6 +337,9 @@ def main():
                 if public_item:
                     for group,field in [('garments','garment'),('motions','motion')]:
                         label=item[field];counts[group][label]=counts[group].get(label,0)+1
+            if scratch:
+                counts['flight_frames'] = counts.get('flight_frames',0)+sum(w['flight_frames'] for w in accepted)
+                counts['lr'] = optimizer.param_groups[0]['lr']
             payload=previous.checkpoint(base,model,optimizer,rng,step,sid,local,sums,counts)
             if resume.is_file():
                 copy2(resume,OUTPUT/'resume-previous.tmp');(OUTPUT/'resume-previous.tmp').replace(OUTPUT/'resume-previous.pt')
@@ -296,11 +363,12 @@ def main():
                     'local_sources':sum(not name.startswith('original/') for name in counts['episodes'])},
                 message=f'Stage {sid} {local}/{stage["updates"]} · 평균 loss {sums[key]/local:.6g} · 원본/자체 각 50%')
             if balanced:
-                status(objective_means=record['objective_means'], shape_frames=record['shape_frames'])
+                status(objective_means=record['objective_means'], shape_frames=record['shape_frames'],
+                       flight_frames=counts.get('flight_frames',0), learning_rate=optimizer.param_groups[0]['lr'])
             print(json.dumps({k:v for k,v in record.items() if k not in ('windows','rejected')}),flush=True)
-            if step%50==0 or local==stage['updates']:
+            if step%config.get('weight_interval',50)==0 or local==stage['updates']:
                 save_pt(OUTPUT/f'step-{step:06d}.pt',base|{'network':model.state_dict(),'training_steps':step,'stage':sid})
-            if step%250==0 or local==stage['updates']:
+            if needs_validation(step) or local==stage['updates']:
                 cache.items.clear();gc.collect();torch.cuda.empty_cache()
                 validate_checkpoint(step,sid,counts)
             if args.stop_after and step>=args.stop_after:

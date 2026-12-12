@@ -40,6 +40,20 @@ def main():
         try:completion(root)
         except ValueError:pass
         else:raise AssertionError('Wrong call budget was accepted')
+        write(root/'config.json',{'version':'v0.18','stages':[
+            {'id':1,'updates':10000},{'id':2,'updates':20000},{'id':3,'updates':20000}]})
+        counts.update(stages={'1':10000,'2':20000,'3':20000},public_accepted=100000,local_accepted=100000,
+                      kinds={'flight':12500},flight_frames=125000)
+        write(root/'status.json',{'phase':'complete','step':50000,'stage_completed':counts['stages']})
+        (root/'step-050000.pt').write_bytes(weights.read_bytes())
+        write(root/'validation/decision-050000.json',report|{'step':50000})
+        checkpoint.update(step=50000,physical_iterations=5,initialization='adaptive',from_scratch=True,dat=False)
+        torch.save(checkpoint,root/'resume.pt')
+        assert completion(root)['optimizer_updates']==50000
+        torch.save(checkpoint|{'initialization':'inertial'},root/'resume.pt')
+        try:completion(root)
+        except ValueError:pass
+        else:raise AssertionError('Missing adaptive initialization was accepted')
     print('PASS: partial run, final evaluation, data coverage and five-call completion checks',flush=True)
 
 

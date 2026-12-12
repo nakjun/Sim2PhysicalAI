@@ -83,6 +83,7 @@ class TrainingEpisode:
     state: dict
     events: np.ndarray
     contacts: np.ndarray
+    direct_start: bool = False
 
 
 def configure_step(solver, control):
@@ -222,16 +223,19 @@ def differentiable_window(episode, model, start, horizon, with_contacts, perturb
     solver = sim.solver
     dt = solver.model.config.dt
     damped_dt = dt * exp(-solver.model.config.damping_rate * dt)
-    roll_start = max(0, start - roll_in_steps) // 8 * 8
-    pos, vel, history = episode.state[roll_start]
+    roll_start = start if episode.direct_start else max(0, start - roll_in_steps) // 8 * 8
+    pos, vel, history, *prior = episode.state[roll_start]
+    previous_velocity = prior[0] if prior else vel
+    mode = solver.config.initialization
     with torch.no_grad():
         for control in sim.controls[roll_start:start]:
             _, command = configure_step(solver, control)
-            state = State(pos, vel, history=history)
+            state = State(pos, vel, previous_velocity=previous_velocity, history=history)
             solver.prepare(state, command)
             for _ in range(LEARNED_REFINEMENTS):
                 solver.accept(state, solver.iterate(state, command, compute_energy=False))
             solver.finish(state)
+            previous_velocity = state.previous_velocity
             pos, vel, history = state.positions, state.velocity, state.history
     if perturbation is not None:
         pinned = sim.controls[start][0]
@@ -246,9 +250,14 @@ def differentiable_window(episode, model, start, horizon, with_contacts, perturb
     minimum_scale = log(model.minimum_step_m) if getattr(model, "minimum_step_m", 0.) else None
     for frame, control in enumerate(sim.controls[start:start + horizon], start + 1):
         fixed, command = configure_step(solver, control)
-        state = State(pos.detach(), vel.detach(), history=history.detach())
+        state = State(pos.detach(), vel.detach(), previous_velocity=previous_velocity.detach(), history=history.detach())
         solver.prepare(state, command)
-        proxy = solver.constrain(pos + damped_dt * solver.inertial_blend * vel, command)
+        proxy = pos + damped_dt * solver.inertial_blend * vel
+        if mode == "adaptive":
+            # Native Warp computes the forward value. Mirror its clamp for backward.
+            dy = ((previous_velocity[:, 1]-vel[:, 1])*dt).clamp(0., solver.model.config.gravity*dt**2)
+            proxy = proxy - dy[:, None]*pos.new_tensor([0., 1., 0.])
+        proxy = solver.constrain(proxy, command)
         candidate = residual_backward(state.candidate, proxy)
         path = [pos, candidate] if path_objective is not None and frame in path_objective else None
         energy = candidate.new_zeros(())
@@ -386,11 +395,16 @@ def differentiable_window(episode, model, start, horizon, with_contacts, perturb
             displacement_error_mm = ((candidate - pos - expected) * mass_fractions[:, None]).sum(0) * 1000.
             ballistic = torch.nn.functional.smooth_l1_loss(
                 displacement_error_mm, torch.zeros_like(displacement_error_mm), beta=.03, reduction="sum")
-            term = term + free_flight_weight * isolated * ballistic
+            flight = free_flight_weight * isolated * ballistic
+            term = term + flight
+            if objective_metrics is not None:
+                objective_metrics[-1]["flight"] = float(flight.detach())
+                objective_metrics[-1]["flight_frames"] = int(isolated)
             if free_flight_frames is not None:
                 free_flight_frames.append(isolated)
         terms.append(term)
         losses.append(physical.detach())
+        previous_velocity = vel
         vel = (candidate - pos) / dt
         pos = candidate
     total = torch.stack(terms).mean()

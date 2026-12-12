@@ -46,7 +46,8 @@ def public_dataset_type():
     return importlib.import_module('nedo.train.dataset').GarmentDataset
 
 
-def prepare_manifest(*, verify_remote=True):
+def prepare_manifest(*, verify_remote=True, output=None, local_root=None, version="v0.17B"):
+    output, local_root = output or OUTPUT, local_root or LOCAL
     from train_line_v014b import NEDO_COMMIT, VTO_COMMIT, VTO_REPO, fetch
     from line_v017_common import atomic
     import subprocess
@@ -64,7 +65,7 @@ def prepare_manifest(*, verify_remote=True):
                          'gender': asset['gender'], 'original_resolution': True})
     motions = [{'name': path.stem, 'path': str(path), 'sha256': digest(path),
                 'frames_30hz': len(motion[0])} for path, motion in zip(dataset.paths, dataset.motions)]
-    inventory = OUTPUT / 'data/vto-source-tree.json'
+    inventory = output / 'data/vto-source-tree.json'
     if verify_remote:
         tree = json.loads(fetch(f'https://api.github.com/repos/{VTO_REPO}/git/trees/{VTO_COMMIT}?recursive=1'))
         if tree.get('truncated'):
@@ -73,14 +74,17 @@ def prepare_manifest(*, verify_remote=True):
                        and r['path'].endswith('.pkl'))
         atomic(inventory, {'commit': VTO_COMMIT, 'paths': paths})
     else:
-        paths = json.loads(inventory.read_text())['paths']
+        cached = json.loads(inventory.read_text())
+        if cached['commit'] != VTO_COMMIT:
+            raise ValueError('Cached VTO revision differs from pinned commit')
+        paths = cached['paths']
     expected = {Path(path).stem for path in paths}
     if {row['name'] for row in motions} != expected:
         raise ValueError('The public motion cache does not match the pinned VTO source inventory')
     from nedo.train.smpl import resolve_smpl_file
     bodies = [{'gender': gender, 'sha256': digest(resolve_smpl_file(Path(config.smpl_root), gender))}
               for gender in sorted({row['gender'] for row in garments})]
-    local = json.loads((LOCAL / 'manifest.json').read_text())
+    local = json.loads((local_root / 'manifest.json').read_text())
     if not local['complete'] or local['protocol_version'] != 2:
         raise ValueError('Audited local manipulation data is incomplete')
     rows = local['episodes']
@@ -95,21 +99,21 @@ def prepare_manifest(*, verify_remote=True):
     if held & {r['name'] for r in robot}:
         raise ValueError('Held-out robot sequence leaked into training')
     for row in rows:
-        path = DATA / row['source']['episode'] if row['kind'] == 'robot_source' else LOCAL / f"{row['name']}.npz"
+        path = DATA / row['source']['episode'] if row['kind'] == 'robot_source' else local_root / f"{row['name']}.npz"
         if digest(path) != row['source_sha256']:
             raise ValueError(f"Local source changed: {row['name']}")
-    manifest = {'version': 'v0.17B', 'complete': True, 'nedo_revision': revision,
+    manifest = {'version': version, 'complete': True, 'nedo_revision': revision,
         'vto_revision': VTO_COMMIT, 'garments': garments, 'motions': motions, 'smpl': bodies,
         'published_motion_count': 56, 'available_motion_count': len(motions),
         'motion_count_note': 'README reports 56; the pinned official prepare_data.py glob resolves to '
                              f'{len(motions)} public files. All are present, without duplication.',
         'dataset': {'body_shape_range': config.body_shape_range, 'dt': 1/300,
                     'resampling': 'Original NeDO quaternion SLERP, factor 10', 'teacher_targets': False},
-        'local_manifest': str(LOCAL / 'manifest.json'), 'local_sha256': digest(LOCAL / 'manifest.json'),
+        'local_manifest': str(local_root / 'manifest.json'), 'local_sha256': digest(local_root / 'manifest.json'),
         'episodes': rows, 'held_out_robot_sequences': sorted(held),
         'counts': {'public_garments': len(garments), 'public_motions': len(motions),
                    'robot_sources': len(robot), 'procedural_sources': len(synthetic)}}
-    atomic(OUTPUT / 'data/manifest.json', manifest)
+    atomic(output / 'data/manifest.json', manifest)
     return manifest
 
 
