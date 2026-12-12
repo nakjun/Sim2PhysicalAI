@@ -1,0 +1,317 @@
+{
+  "selection": {
+    "selected_sha256": "58848208dba6bc977c0a7995e9c2b724aa1819f6058fda5ed015fb3f0dc5303b",
+    "deterministic_sha256": "56da2b4f068a9059cf875c26ed00c7df5b0d9c2d00e4d346f6d8c9d56a1a30e2",
+    "selection_columns": [
+      "audited_rmse_mm",
+      "self_paths",
+      "robot_paths"
+    ],
+    "candidates": {
+      "A-lr1e-06-0012": {
+        "regressions": [
+          "handoff-validation-00-01: robot_paths 280 -> 315",
+          "handoff-validation-00-01: audited_rmse_mm 13.1038 -> 15.1821"
+        ],
+        "sha256": "2519638bf3e2fe48461c7ca472740935aadc16ac12a111891c4f3ae8f16491ba",
+        "selection": {
+          "hang-release-validation-00-01": [
+            27.92311009772017,
+            0,
+            3
+          ],
+          "handoff-validation-00-01": [
+            15.182050946190548,
+            0,
+            315
+          ],
+          "sequential-fold-validation-00-01": [
+            10.419603251564386,
+            430,
+            55
+          ]
+        }
+      },
+      "A-lr3e-07-0012": {
+        "regressions": [
+          "handoff-validation-00-01: audited_rmse_mm 13.1038 -> 16.0918",
+          "sequential-fold-validation-00-01: audited_rmse_mm 10.6854 -> 10.8828"
+        ],
+        "sha256": "258572e724871f971e7eabe99d16de758e057dbe3217456f9683f823fd3d6232",
+        "selection": {
+          "hang-release-validation-00-01": [
+            28.078656974689316,
+            0,
+            0
+          ],
+          "handoff-validation-00-01": [
+            16.091845169348733,
+            0,
+            250
+          ],
+          "sequential-fold-validation-00-01": [
+            10.882814830318702,
+            430,
+            188
+          ]
+        }
+      },
+      "B-lr1e-06-0012": {
+        "regressions": [
+          "handoff-validation-00-01: robot_paths 280 -> 300",
+          "handoff-validation-00-01: audited_rmse_mm 13.1038 -> 15.3688"
+        ],
+        "sha256": "3286b901579a929c178fd3241ecb1d80ff0347bf7a3df092825fdfe2a7bdd42d",
+        "selection": {
+          "hang-release-validation-00-01": [
+            22.959113525657244,
+            0,
+            0
+          ],
+          "handoff-validation-00-01": [
+            15.368844882335582,
+            0,
+            300
+          ],
+          "sequential-fold-validation-00-01": [
+            10.021125878585565,
+            430,
+            176
+          ]
+        }
+      },
+      "B-lr3e-07-0012": {
+        "regressions": [
+          "hang-release-validation-00-01: audited_rmse_mm 31.3075 -> 32.9205",
+          "handoff-validation-00-01: robot_paths 280 -> 326",
+          "handoff-validation-00-01: audited_rmse_mm 13.1038 -> 13.9023",
+          "sequential-fold-validation-00-01: robot_paths 204 -> 267"
+        ],
+        "sha256": "0837b89e259f3eaeffea7c27d2d10da9efe8d679f8ab034206a277a4fd7eb941",
+        "selection": {
+          "hang-release-validation-00-01": [
+            32.92054517623425,
+            0,
+            0
+          ],
+          "handoff-validation-00-01": [
+            13.902256142245804,
+            0,
+            326
+          ],
+          "sequential-fold-validation-00-01": [
+            10.595162568851094,
+            430,
+            267
+          ]
+        }
+      },
+      "baseline": {
+        "regressions": [],
+        "sha256": "56da2b4f068a9059cf875c26ed00c7df5b0d9c2d00e4d346f6d8c9d56a1a30e2",
+        "selection": {
+          "hang-release-validation-00-01": [
+            31.307531117338332,
+            0,
+            78
+          ],
+          "handoff-validation-00-01": [
+            13.103803015572478,
+            0,
+            280
+          ],
+          "sequential-fold-validation-00-01": [
+            10.685441419804567,
+            430,
+            204
+          ]
+        }
+      }
+    },
+    "parameters": 29142
+  },
+  "cases": {
+    "hang-release-validation-01-02": {
+      "episode": "dab7a09265bda07f0ab6950e435616070d3ad899957af37647a7facbccfa9565",
+      "colliders": "fb67eaaa1404a62f99fb50aab94c4c84a11f6e7132831c48150485642d6d8b33",
+      "checkpoint": "56da2b4f068a9059cf875c26ed00c7df5b0d9c2d00e4d346f6d8c9d56a1a30e2",
+      "rollout": "f3d50ca9859a4127cfb0c9fbad19d346a7f81f30f8dfc163eb50ecc5376a556a",
+      "repeat_max_mm": 0.0,
+      "frames": 456,
+      "model_calls_per_step": 5,
+      "dat": false,
+      "vertices": 511,
+      "reference_sha256": "b6a8277f6cae22adcd73ce15833261e842e9aca6ee467d955a38b53e22993706",
+      "valid_frames": 18,
+      "final_reference_valid": false,
+      "audited_rmse_mm": 5.705257879476737,
+      "grip_peak_mm": 0.0,
+      "self_poses": 0,
+      "self_paths": 0,
+      "robot_poses": 61,
+      "robot_paths": 73,
+      "internal_checked": 2730,
+      "internal_unsafe": 0,
+      "internal_initialization_unsafe": 0,
+      "self_path_intervals_inclusive": [],
+      "robot_path_intervals_inclusive": [
+        [
+          253,
+          273
+        ],
+        [
+          276,
+          280
+        ],
+        [
+          282,
+          283
+        ],
+        [
+          286,
+          289
+        ],
+        [
+          301,
+          305
+        ],
+        [
+          318,
+          321
+        ],
+        [
+          334,
+          338
+        ],
+        [
+          342,
+          345
+        ],
+        [
+          352,
+          356
+        ],
+        [
+          361,
+          371
+        ],
+        [
+          377,
+          383
+        ]
+      ],
+      "gif_sha256": "340b618a242fbae73a0a23322fed7d240287a9b3a1be05532c1d27474ca3646f"
+    },
+    "handoff-validation-01-02": {
+      "episode": "b0dd1f4db5c9b3ea8de667455a38d12c53c3ddef96769882df878e5c2156959a",
+      "colliders": "1de66b88aecbf65bb409000949b6b71da328b931fc8066d28a306ab0b8a43a30",
+      "checkpoint": "56da2b4f068a9059cf875c26ed00c7df5b0d9c2d00e4d346f6d8c9d56a1a30e2",
+      "rollout": "c150c6fb3ed02ed2b47951bad3c5699e76d3462f620c22e1be01e09a82c383e4",
+      "repeat_max_mm": 0.0,
+      "frames": 668,
+      "model_calls_per_step": 5,
+      "dat": false,
+      "vertices": 511,
+      "reference_sha256": "42f0b58f31cd2a7bab7b6ace6a6fefbfc48acd5862487c0226394ed034dd2794",
+      "valid_frames": 21,
+      "final_reference_valid": false,
+      "audited_rmse_mm": 6.904963726445947,
+      "grip_peak_mm": 0.0,
+      "self_poses": 0,
+      "self_paths": 0,
+      "robot_poses": 22,
+      "robot_paths": 23,
+      "internal_checked": 4002,
+      "internal_unsafe": 0,
+      "internal_initialization_unsafe": 0,
+      "self_path_intervals_inclusive": [],
+      "robot_path_intervals_inclusive": [
+        [
+          126,
+          148
+        ]
+      ],
+      "gif_sha256": "aab87e0df5daf945381d8605bde7f74f8b7995974fb6c92e717aea82c1a31f68"
+    },
+    "sequential-fold-validation-01-02": {
+      "episode": "d01cd23ae52dc3a00f4b7f0bf960e9f43554d65d9726dba3e25d364cd5c4f342",
+      "colliders": "17e38d7ac2b673a8193b76ab9d8178274517e51bbaf289c0e93e4b832d41d21d",
+      "checkpoint": "56da2b4f068a9059cf875c26ed00c7df5b0d9c2d00e4d346f6d8c9d56a1a30e2",
+      "rollout": "1e3a637740aad8672bda7b20df80f5aae052c0ceb6780f590e86035cd0f997c7",
+      "repeat_max_mm": 0.0,
+      "frames": 703,
+      "model_calls_per_step": 5,
+      "dat": false,
+      "vertices": 196,
+      "reference_sha256": "3cda052b7268b22c802147c4f0174d264f4b45206990c9490788dc9bfe8b0927",
+      "valid_frames": 65,
+      "final_reference_valid": false,
+      "audited_rmse_mm": 9.566724621007312,
+      "grip_peak_mm": 0.0,
+      "self_poses": 379,
+      "self_paths": 380,
+      "robot_poses": 150,
+      "robot_paths": 162,
+      "internal_checked": 4212,
+      "internal_unsafe": 47,
+      "internal_initialization_unsafe": 23,
+      "self_path_intervals_inclusive": [
+        [
+          314,
+          315
+        ],
+        [
+          325,
+          702
+        ]
+      ],
+      "robot_path_intervals_inclusive": [
+        [
+          192,
+          213
+        ],
+        [
+          230,
+          249
+        ],
+        [
+          332,
+          342
+        ],
+        [
+          346,
+          347
+        ],
+        [
+          353,
+          354
+        ],
+        [
+          362,
+          377
+        ],
+        [
+          382,
+          383
+        ],
+        [
+          463,
+          508
+        ],
+        [
+          514,
+          515
+        ],
+        [
+          536,
+          574
+        ]
+      ],
+      "gif_sha256": "8c765628ebe47bffd51f41eaca1638f3c2fe26926335ffa78e8312e93daee5e5"
+    }
+  },
+  "simulation_hz": 300,
+  "playback_speed": 0.5,
+  "ipc_gap_mm": 0,
+  "scope": "MuJoCo Panda control replay. No physical hardware test. Validation confirmation split only. RMSE covers the validated initial frames only."
+}
